@@ -1,19 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f5f1e8;
-  --foreground: #1d2824;
-  --paper: #fcfaf5;
-  --paper-strong: #ffffff;
-  --muted: #6d756f;
-  --muted-soft: #ece7dc;
-  --border: #d8d2c5;
-  --primary: #285b49;
-  --primary-foreground: #f9fbf8;
-  --accent: #a7543d;
-  --accent-soft: #f1ddd4;
-  --danger: #9f3e37;
-  --ring: #638777;
+  --background: #f3eadc;
+  --foreground: #1c1612;
+  --paper: #faf6ee;
+  --paper-strong: #fffdf8;
+  --muted: #6f6256;
+  --muted-soft: #e8dccb;
+  --border: #d5c6b0;
+  --rule: #c9b89c;
+  --primary: #241c17;
+  --primary-foreground: #faf6ee;
+  --accent: #7c2f38;
+  --accent-soft: #f4e4dc;
+  --danger: #8c322c;
+  --danger-soft: #f8ece8;
+  --caution: #6b4b2a;
+  --caution-soft: #f6edd9;
+  --ring: #7c2f38;
+  --highlight: #f0d3c4;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -29,9 +35,14 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-caution: var(--caution);
+  --color-caution-soft: var(--caution-soft);
   --color-ring: var(--ring);
-  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-serif: "Iowan Old Style", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+  --color-highlight: var(--highlight);
+  --font-sans: "Noto Sans SC Variable", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Noto Serif SC Variable", "Songti SC", "Noto Serif SC", "SimSun", "Source Han Serif SC", Georgia, serif;
+  --font-display: "Cormorant Garamond", "Noto Serif SC Variable", "Songti SC", Georgia, serif;
 }
 
 * {
@@ -41,13 +52,16 @@
 html {
   background: var(--background);
   scroll-behavior: smooth;
+  scrollbar-color: var(--rule) transparent;
 }
 
 body {
   min-width: 320px;
-  background:
-    radial-gradient(circle at 15% 0%, rgb(255 255 255 / 65%), transparent 30rem),
-    var(--background);
+  background-color: var(--background);
+  background-image:
+    linear-gradient(180deg, rgb(255 252 246 / 72%), transparent 22rem),
+    radial-gradient(42rem 24rem at 100% -8%, rgb(124 47 56 / 7%), transparent 60%),
+    radial-gradient(36rem 20rem at -10% 0%, rgb(255 250 240 / 80%), transparent 55%);
   color: var(--foreground);
   font-family: var(--font-sans);
 }
@@ -60,99 +74,173 @@ select {
 }
 
 ::selection {
-  background: #cdded6;
-  color: #17352c;
+  background: #e7cfc3;
+  color: #2a1814;
 }
 
-.page-shell {
-  width: min(1180px, calc(100% - 2rem));
-  margin-inline: auto;
-}
+@layer components {
+  .page-shell {
+    width: min(1120px, calc(100% - 2.5rem));
+    margin-inline: auto;
+  }
 
-.reading-copy {
-  font-family: var(--font-serif);
-  font-size: 1.075rem;
-  line-height: 2.05;
-  letter-spacing: 0.015em;
-  white-space: pre-wrap;
-}
+  .reading-copy {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 450;
+    line-height: 2.15;
+    letter-spacing: 0.02em;
+    white-space: pre-wrap;
+  }
 
-.eyebrow {
-  color: var(--accent);
-  font-size: 0.72rem;
-  font-weight: 750;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
+  .evidence-mark {
+    border-radius: 0;
+    background-color: transparent;
+    background-image: linear-gradient(transparent 58%, var(--highlight) 58% 92%, transparent 92%);
+    box-decoration-break: clone;
+    color: inherit;
+    padding-inline: 0.08em;
+    -webkit-box-decoration-break: clone;
+  }
 
-.text-balance {
-  text-wrap: balance;
-}
+  .eyebrow {
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+  }
 
-.relationship-person-node {
-  display: flex;
-  width: 144px;
-  min-height: 50px;
-  align-items: center;
-  gap: 9px;
-  border: 1px solid #afbeb7;
-  border-radius: 14px;
-  background: rgb(255 253 248 / 96%);
-  padding: 7px 10px;
-  color: var(--foreground);
-  box-shadow: 0 6px 18px rgb(34 48 41 / 10%);
-  transition: border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease, transform 160ms ease;
-}
+  .eyebrow::before {
+    content: "";
+    display: inline-block;
+    width: 1.6rem;
+    height: 1px;
+    margin-right: 0.7rem;
+    background: currentColor;
+    vertical-align: middle;
+  }
 
-.relationship-person-node:hover,
-.relationship-person-node[data-tone="neighbor"] {
-  border-color: #638777;
-  box-shadow: 0 8px 22px rgb(40 91 73 / 16%);
-}
+  .folio {
+    font-family: var(--font-display);
+    font-variant-numeric: lining-nums;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
 
-.relationship-person-node[data-tone="primary"] {
-  border-color: var(--primary);
-  background: #eef5f1;
-  box-shadow: 0 0 0 3px rgb(40 91 73 / 14%), 0 10px 26px rgb(40 91 73 / 20%);
-  transform: translateY(-1px);
-}
+  .field {
+    height: 2.5rem;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background-color: var(--paper-strong);
+    padding-inline: 0.75rem;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
 
-.relationship-person-node[data-tone="dimmed"] {
-  opacity: 0.24;
-}
+  .field::placeholder {
+    color: color-mix(in srgb, var(--muted) 70%, transparent);
+  }
 
-.relationship-person-avatar {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 10px;
-  background: #dce8e2;
-  color: var(--primary);
-  font-family: var(--font-serif);
-  font-size: 14px;
-  font-weight: 800;
-}
+  .field:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    outline-offset: 1px;
+  }
 
-.react-flow__edge-path {
-  transition: opacity 160ms ease, stroke-width 160ms ease;
-}
+  select.field {
+    appearance: none;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) calc(50% - 1px),
+      calc(100% - 9px) calc(50% - 1px);
+    background-repeat: no-repeat;
+    background-size: 5px 5px, 5px 5px;
+    padding-right: 1.8rem;
+  }
 
-.react-flow__controls {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 5px 16px rgb(39 55 47 / 10%);
-}
+  .note {
+    border-left: 2px solid var(--caution);
+    background: var(--caution-soft);
+    color: var(--caution);
+  }
 
-.react-flow__controls-button {
-  border-bottom-color: var(--border);
-  background: rgb(255 253 248 / 94%);
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .relationship-person-node {
+    display: flex;
+    width: 148px;
+    min-height: 52px;
+    align-items: center;
+    gap: 9px;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    background: var(--paper-strong);
+    padding: 7px 10px;
+    color: var(--foreground);
+    transition: border-color 160ms ease, background-color 160ms ease, opacity 160ms ease;
+  }
+
+  .relationship-person-node:hover,
+  .relationship-person-node[data-tone="neighbor"] {
+    border-color: var(--accent);
+    background: #fffaf6;
+  }
+
+  .relationship-person-node[data-tone="primary"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  .relationship-person-node[data-tone="dimmed"] {
+    opacity: 0.28;
+  }
+
+  .relationship-person-avatar {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid var(--rule);
+    border-radius: 1px;
+    background: transparent;
+    color: var(--accent);
+    font-family: var(--font-serif);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .react-flow__edge-path {
+    transition: opacity 160ms ease, stroke-width 160ms ease;
+  }
+
+  .react-flow__controls {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    box-shadow: none;
+  }
+
+  .react-flow__controls-button {
+    border-bottom-color: var(--border);
+    background: var(--paper-strong);
+    fill: var(--foreground);
+  }
+
+  .react-flow__controls-button:hover {
+    background: var(--muted-soft);
+  }
 }
 
 @media (max-width: 640px) {
   .page-shell {
-    width: min(100% - 1.25rem, 1180px);
+    width: min(100% - 1.5rem, 1120px);
   }
 }

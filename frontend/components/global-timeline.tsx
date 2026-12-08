@@ -26,16 +26,16 @@ export function GlobalTimeline({ bookId }: { bookId: number }) {
   const error = events.error || characters.error;
 
   return (
-    <main className="page-shell py-9 lg:py-12">
-      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-        <div><p className="eyebrow">Global event timeline</p><h2 className="mt-2 font-serif text-3xl font-semibold">全书事件线</h2><p className="mt-3 max-w-2xl text-sm leading-7 text-muted">按章节追踪关键行动，筛选高重要度事件或某位人物的完整轨迹。</p></div>
-        <Card className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
-          <span className="flex items-center gap-2 px-2 text-xs font-semibold text-muted"><Filter className="size-4" />筛选</span>
-          <select aria-label="按人物筛选" value={characterId} onChange={(event) => setCharacterId(event.target.value)} className="h-9 rounded-lg border bg-white px-3 text-sm">
+    <main className="page-shell py-10 lg:py-14">
+      <div className="flex flex-col justify-between gap-6 border-b pb-6 lg:flex-row lg:items-end">
+        <div><p className="eyebrow">编年</p><h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight">全书事件线</h2><p className="mt-3 max-w-2xl text-sm leading-7 text-muted">按章节追踪关键行动，筛选高重要度事件或某位人物的完整轨迹。</p></div>
+        <Card className="flex flex-col gap-3 bg-paper-strong p-3 sm:flex-row sm:items-center">
+          <span className="flex items-center gap-2 px-2 text-xs tracking-wide text-muted"><Filter className="size-4" strokeWidth={1.5} />筛选</span>
+          <select aria-label="按人物筛选" value={characterId} onChange={(event) => setCharacterId(event.target.value)} className="field h-9">
             <option value="">全部人物</option>
             {characters.data?.items.map((character) => <option key={character.id} value={character.id}>{character.canonical_name}</option>)}
           </select>
-          <select aria-label="按叙事层筛选" value={narrativeScope} onChange={(event) => setNarrativeScope(event.target.value as "" | NarrativeScope)} className="h-9 rounded-lg border bg-white px-3 text-sm">
+          <select aria-label="按叙事层筛选" value={narrativeScope} onChange={(event) => setNarrativeScope(event.target.value as "" | NarrativeScope)} className="field h-9">
             <option value="">全部叙事层</option>
             <option value="frame">主线</option>
             <option value="embedded">书中书</option>
@@ -55,8 +55,8 @@ export function GlobalTimeline({ bookId }: { bookId: number }) {
           <div className="space-y-9">
             {groups.map(([chapterNumber, chapterEvents]) => (
               <section key={chapterNumber} className="grid gap-4 md:grid-cols-[8.5rem_1fr]">
-                <div className="md:pt-1"><p className="eyebrow">Chapter</p><p className="mt-1 font-serif text-2xl font-semibold">第 {chapterNumber} 章</p><p className="mt-1 truncate text-xs text-muted">{chapterEvents[0].chapter.title}</p></div>
-                <div className="relative space-y-3 border-l pl-5 before:absolute before:-left-[4px] before:top-4 before:size-[7px] before:rounded-full before:bg-accent">
+                <div className="md:pt-1"><p className="folio text-4xl text-accent">{String(chapterNumber).padStart(2, "0")}</p><p className="mt-2 font-serif text-sm">第 {chapterNumber} 章</p><p className="mt-1 truncate text-xs text-muted">{chapterEvents[0].chapter.title}</p></div>
+                <div className="space-y-3 border-l border-accent/35 pl-5">
                   {chapterEvents.map((event) => <EventCard key={event.id} event={event} />)}
                 </div>
               </section>

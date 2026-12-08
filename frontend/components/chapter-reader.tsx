@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, BookOpenText, Quote } from "lucide-react";
+import { ArrowLeft, BookOpenText } from "lucide-react";
 import { Importance } from "@/components/importance";
 import { EmptyState, ErrorState, LoadingGrid } from "@/components/query-state";
 import { Badge } from "@/components/ui/badge";
@@ -34,53 +34,60 @@ export function ChapterReader({ bookId, chapterId }: { bookId: number; chapterId
   if (!chapter.data) return null;
 
   return (
-    <main className="page-shell py-9 lg:py-12">
+    <main className="page-shell py-10 lg:py-14">
       <Button asChild variant="ghost" size="sm" className="-ml-3 mb-5"><Link href={`/books/${bookId}/chapters`}><ArrowLeft className="size-4" />返回章节地图</Link></Button>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <article>
-          <p className="eyebrow">Chapter {chapter.data.chapter_number}</p>
-          <h2 className="mt-2 font-serif text-3xl font-semibold">{chapter.data.title}</h2>
-          <Card className="mt-6 p-5 sm:p-6">
-            <p className="text-xs font-bold uppercase tracking-wider text-accent">本章摘要</p>
+          <p className="eyebrow">第 {chapter.data.chapter_number} 章</p>
+          <h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight">{chapter.data.title}</h2>
+          <div className="mt-6 border-y py-5">
+            <p className="text-xs tracking-[0.18em] text-accent">本章摘要</p>
             {chapter.data.narrative_segments.length ? (
               <div className="mt-3 space-y-3">
                 {chapter.data.narrative_segments.map((segment, index) => (
-                  <div key={`${segment.narrative_scope}-${segment.narrative_work ?? index}`} className="rounded-lg bg-muted-soft/55 p-3">
+                  <div key={`${segment.narrative_scope}-${segment.narrative_work ?? index}`}>
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <Badge variant={segment.narrative_scope === "embedded" ? "accent" : "outline"}>
                         {segment.narrative_scope === "frame" ? "主线" : segment.narrative_scope === "paratext" ? "序言/评论" : "书中书"}
                       </Badge>
-                      {segment.narrative_work ? <span className="text-xs font-semibold">《{segment.narrative_work}》</span> : null}
+                      {segment.narrative_work ? <span className="font-serif text-xs">《{segment.narrative_work}》</span> : null}
                     </div>
                     <p className="text-sm leading-7 text-muted">{segment.summary}</p>
                   </div>
                 ))}
               </div>
-            ) : <p className="mt-3 text-sm leading-7 text-muted">{chapter.data.summary || "暂无摘要"}</p>}
-          </Card>
-          <Card className="mt-5 overflow-hidden">
+            ) : <p className="mt-3 font-serif text-sm leading-7 text-muted">{chapter.data.summary || "暂无摘要"}</p>}
+          </div>
+          <Card className="mt-6 overflow-hidden bg-paper-strong">
             <div className="flex items-center justify-between border-b px-5 py-4">
-              <span className="flex items-center gap-2 text-sm font-semibold"><BookOpenText className="size-4 text-primary" />原文</span>
-              {selectedEvent ? <Badge variant="accent">已定位证据</Badge> : null}
+              <span className="flex items-center gap-2 font-serif text-sm"><BookOpenText className="size-4 text-accent" strokeWidth={1.5} />原文</span>
+              {selectedEvent || evidenceRange ? <Badge variant="accent">已定位证据</Badge> : null}
             </div>
-            <div className="p-5 sm:p-8"><EvidenceText chapter={chapter.data} event={selectedEvent} range={evidenceRange} /></div>
+            <div className="px-5 py-7 sm:px-8 sm:py-9"><EvidenceText chapter={chapter.data} event={selectedEvent} range={evidenceRange} /></div>
           </Card>
         </article>
 
-        <aside className="space-y-3 lg:sticky lg:top-24">
-          <div><p className="eyebrow">Evidence index</p><h2 className="mt-2 font-serif text-xl font-semibold">本章事件</h2></div>
-          {events.data?.items.length ? events.data.items.map((event) => (
-            <button
-              key={event.id}
-              type="button"
-              onClick={() => setSelectedId(event.id)}
-              className={cn("w-full rounded-xl border bg-paper p-4 text-left transition hover:border-primary/40", effectiveSelectedId === event.id && "border-primary bg-primary/[0.04]")}
-            >
-              <div className="flex items-center justify-between gap-2"><span className="font-serif font-semibold">{event.title}</span><Importance value={event.importance} compact /></div>
-              <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted">{event.description}</p>
-              <p className="mt-3 flex items-start gap-1.5 text-xs italic leading-5 text-accent"><Quote className="mt-0.5 size-3 shrink-0" />{event.evidence}</p>
-            </button>
-          )) : <EmptyState title="没有结构化事件" description="本章仍可阅读完整原文。" />}
+        <aside className="lg:sticky lg:top-20">
+          <div className="mb-4"><p className="eyebrow">证据</p><h2 className="mt-3 font-serif text-xl font-semibold">本章事件</h2></div>
+          {events.data?.items.length ? (
+            <div className="divide-y border-y">
+              {events.data.items.map((event) => (
+                <button
+                  key={event.id}
+                  type="button"
+                  onClick={() => setSelectedId(event.id)}
+                  className={cn(
+                    "w-full border-l-2 border-transparent py-4 pl-3 text-left transition",
+                    effectiveSelectedId === event.id ? "border-accent bg-accent-soft/40" : "hover:bg-paper/70",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2"><span className="font-serif font-semibold">{event.title}</span><Importance value={event.importance} compact /></div>
+                  <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted">{event.description}</p>
+                  <p className="mt-3 line-clamp-3 border-l border-accent/40 pl-2 font-serif text-xs leading-5 text-foreground/75">{event.evidence}</p>
+                </button>
+              ))}
+            </div>
+          ) : <EmptyState title="没有结构化事件" description="本章仍可阅读完整原文。" />}
         </aside>
       </div>
     </main>
@@ -119,7 +126,7 @@ function EvidenceText({
       <mark
         ref={markRef}
         id="evidence-highlight"
-        className="rounded bg-[#f4cdbb] px-0.5 text-foreground ring-2 ring-accent/20"
+        className="evidence-mark"
       >
         {parts[1]}
       </mark>
