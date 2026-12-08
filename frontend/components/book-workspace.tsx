@@ -3,18 +3,17 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookMarked, LayoutDashboard, ListTree, Network, UsersRound } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { useApiQuery } from "@/hooks/use-api-query";
 import type { BookDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const navigation = [
-  { suffix: "", label: "总览", icon: LayoutDashboard },
-  { suffix: "/chapters", label: "章节", icon: BookMarked },
-  { suffix: "/characters", label: "人物", icon: UsersRound },
-  { suffix: "/timeline", label: "事件", icon: ListTree },
-  { suffix: "/relationships", label: "关系", icon: Network },
+  { suffix: "", label: "总览" },
+  { suffix: "/chapters", label: "章节" },
+  { suffix: "/characters", label: "人物" },
+  { suffix: "/timeline", label: "事件" },
+  { suffix: "/relationships", label: "关系" },
 ];
 
 export function BookWorkspace({ bookId, children }: { bookId: number; children: ReactNode }) {
@@ -24,22 +23,22 @@ export function BookWorkspace({ bookId, children }: { bookId: number; children: 
 
   return (
     <>
-      <section className="border-b bg-paper/70">
-        <div className="page-shell py-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+      <section className="border-b bg-paper/45">
+        <div className="page-shell pt-8">
+          <Link href="/" className="font-serif text-sm text-muted hover:text-accent">返回书架</Link>
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <Link href="/" className="text-xs font-semibold text-muted hover:text-primary">← 返回书架</Link>
-              <h1 className="mt-2 font-serif text-2xl font-semibold sm:text-3xl">
+              <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
                 {book.data?.title ?? (book.loading ? "正在读取作品…" : "作品")}
               </h1>
-              <p className="mt-1 text-sm text-muted">{book.data?.author || "作者未知"}</p>
+              <p className="mt-2 font-serif text-sm text-muted">{book.data?.author || "作者未知"}</p>
             </div>
             {book.data ? <StatusBadge status={book.data.status} /> : null}
           </div>
 
           {!isProcessing ? (
-            <nav className="mt-6 flex gap-1 overflow-x-auto pb-1" aria-label="作品导航">
-              {navigation.map(({ suffix, label, icon: Icon }) => {
+            <nav className="-mb-px mt-8 flex gap-6 overflow-x-auto" aria-label="作品导航">
+              {navigation.map(({ suffix, label }) => {
                 const href = `/books/${bookId}${suffix}`;
                 const active = suffix === "" ? pathname === href : pathname.startsWith(href);
                 return (
@@ -47,16 +46,16 @@ export function BookWorkspace({ bookId, children }: { bookId: number; children: 
                     key={suffix}
                     href={href}
                     className={cn(
-                      "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition",
-                      active ? "bg-primary text-primary-foreground" : "text-muted hover:bg-muted-soft hover:text-foreground",
+                      "nav-link shrink-0 font-serif text-base tracking-wide",
+                      active ? "is-active text-foreground" : "text-muted hover:text-foreground",
                     )}
                   >
-                    <Icon className="size-4" /> {label}
+                    {label}
                   </Link>
                 );
               })}
             </nav>
-          ) : null}
+          ) : <div className="h-8" />}
         </div>
       </section>
       {children}

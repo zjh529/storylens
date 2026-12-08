@@ -24,10 +24,7 @@ import {
   CircleHelp,
   Focus,
   MousePointer2,
-  Network,
-  Quote,
   Search,
-  UsersRound,
 } from "lucide-react";
 import { EmptyState, ErrorState, LoadingGrid } from "@/components/query-state";
 import { Badge } from "@/components/ui/badge";
@@ -63,12 +60,12 @@ const scopeLimits: Record<GraphScope, number> = {
 };
 
 const relationshipColors: Record<RelationshipType, string> = {
-  family: "#9b5b42",
-  romantic: "#b94f69",
-  friend: "#3d7a68",
-  enemy: "#8e3e38",
-  colleague: "#58748b",
-  other: "#88765f",
+  family: "#7c2f38",
+  romantic: "#a35463",
+  friend: "#3f5c4e",
+  enemy: "#4a342c",
+  colleague: "#6e6258",
+  other: "#8d7352",
 };
 
 const nodeTypes = { person: PersonNode };
@@ -161,7 +158,7 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
           strokeWidth: isSelected ? 3.4 : isNeighbor ? 2 : 1.4,
           opacity: isSelected ? 1 : isNeighbor ? 0.56 : 0.08,
         },
-        labelStyle: { fill: "#243b33", fontSize: 12, fontWeight: 750 },
+        labelStyle: { fill: "#1c1612", fontSize: 12, fontWeight: 650 },
         labelBgStyle: { fill: "#fffdf8", fillOpacity: 0.96 },
         labelBgPadding: [7, 4] as [number, number],
         labelBgBorderRadius: 7,
@@ -202,10 +199,10 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
   }
 
   return (
-    <main className="page-shell py-9 lg:py-12">
-      <div className="mb-7">
-        <p className="eyebrow">Relationship network</p>
-        <h2 className="mt-2 font-serif text-3xl font-semibold">人物关系图</h2>
+    <main className="page-shell py-10 lg:py-14">
+      <div className="mb-8 border-b pb-5">
+        <p className="eyebrow">人际</p>
+        <h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight">人物关系图</h2>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
           单击人物聚焦关系，双击进入人物档案；拖动画布或人物调整视图，点击连线查看原文证据。
         </p>
@@ -217,7 +214,7 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
       ) : null}
       {graph.data?.nodes.length ? (
         <>
-          <Card className="mb-4 flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mb-4 flex flex-col gap-3 border-y py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2" aria-label="关系图显示范围">
               {([
                 ["core", "核心人物"],
@@ -245,7 +242,7 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
                   setSelectedNodeId(null);
                   setSelectedEdge(null);
                 }}
-                className="h-10 rounded-lg border bg-white px-3 text-sm"
+                className="field"
               >
                 <option value="">全部叙事层</option>
                 <option value="frame">主线</option>
@@ -275,10 +272,10 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
               </Button>
               </form>
             </div>
-          </Card>
+          </div>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
-            <Card className="relative h-[36rem] overflow-hidden border-primary/15 bg-[#f7f4ec] shadow-[0_18px_50px_rgba(39,55,47,.08)] sm:h-[44rem]">
+            <Card className="relative h-[36rem] overflow-hidden bg-[#efe4d4] sm:h-[44rem]">
               <ReactFlow<PersonFlowNode, StoryFlowEdge>
                 nodes={nodes}
                 edges={edges}
@@ -309,24 +306,24 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
                 }}
                 proOptions={{ hideAttribution: true }}
               >
-                <Background color="#d8d2c5" gap={24} size={1} />
+                <Background color="#d5c6b0" gap={28} size={1} />
                 <Controls position="bottom-left" showInteractive={false} />
                 <MiniMap
                   position="bottom-right"
                   pannable
                   zoomable
-                  nodeColor={(node) => node.data?.tone === "primary" ? "#285b49" : "#b9c9c1"}
-                  maskColor="rgba(247, 244, 236, .76)"
-                  className="!border !border-border !bg-white/90"
+                  nodeColor={(node) => node.data?.tone === "primary" ? "#7c2f38" : "#c9b89c"}
+                  maskColor="rgba(243, 234, 220, .78)"
+                  className="!overflow-hidden !border !border-border !bg-paper-strong"
                 />
                 <Panel position="top-left" className="!m-3">
-                  <div className="rounded-full border border-white/80 bg-white/90 px-3 py-1.5 text-[11px] font-semibold text-muted shadow-sm backdrop-blur">
+                  <div className="border border-border bg-paper-strong px-3 py-1.5 font-serif text-[12px] text-muted">
                     {nodes.length} 人物 · {edges.length} 组关系
                   </div>
                 </Panel>
                 <Panel position="top-right" className="!m-3 hidden sm:block">
-                  <div className="flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3 py-1.5 text-[11px] text-muted shadow-sm backdrop-blur">
-                    <MousePointer2 className="size-3.5" />滚轮平移 · Ctrl/⌘ + 滚轮缩放
+                  <div className="flex items-center gap-1.5 border border-border bg-paper-strong px-3 py-1.5 text-[11px] tracking-wide text-muted">
+                    <MousePointer2 className="size-3.5" strokeWidth={1.5} />滚轮平移 · Ctrl/⌘ + 滚轮缩放
                   </div>
                 </Panel>
               </ReactFlow>
@@ -346,19 +343,19 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
                   }}
                 />
               ) : (
-                <Card className="p-6 text-center lg:sticky lg:top-24">
-                  <Network className="mx-auto size-8 text-primary" />
-                  <h3 className="mt-4 font-serif text-lg font-semibold">探索人物关系</h3>
-                  <p className="mt-2 text-sm leading-6 text-muted">
+                <Card className="p-6 lg:sticky lg:top-20">
+                  <p className="eyebrow">读图</p>
+                  <h3 className="mt-3 font-serif text-xl font-semibold">探索人物关系</h3>
+                  <p className="mt-3 text-sm leading-7 text-muted">
                     先从核心人物开始。单击人物突出其关系网，点击连线查看详情。
                   </p>
-                  <div className="mt-5 flex items-center justify-center gap-2 text-xs text-muted">
-                    <UsersRound className="size-4" />{graph.data.nodes.length} 人物 · {graph.data.edges.length} 条记录
-                  </div>
-                  <div className="mt-5 rounded-xl bg-muted-soft/70 p-3 text-left text-xs leading-6 text-muted">
-                    <span className="font-semibold text-foreground">为什么默认只显示核心人物？</span><br />
+                  <p className="mt-5 border-t pt-4 font-serif text-sm text-muted">
+                    {graph.data.nodes.length} 人物 · {graph.data.edges.length} 条记录
+                  </p>
+                  <p className="mt-4 text-xs leading-6 text-muted">
+                    <span className="font-medium text-foreground">为什么默认只显示核心人物？</span>
                     减少视觉噪音，并让人物和短关系线保持可读；仍可在上方切换完整图谱。
-                  </div>
+                  </p>
                 </Card>
               )}
             </aside>
@@ -394,7 +391,7 @@ function RelationshipDetails({ bookId, names, selected }: {
 }) {
   const relationship = selected.relationship;
   return (
-    <Card className="p-5 lg:sticky lg:top-24">
+    <Card className="p-5 lg:sticky lg:top-20">
       <div className="flex items-center justify-between gap-3">
         <Badge variant="accent">{relationshipLabels[relationship.relationship_type]}</Badge>
         {selected.occurrenceCount > 1 ? (
@@ -410,13 +407,13 @@ function RelationshipDetails({ bookId, names, selected }: {
           第 {relationship.chapter.chapter_number} 章 · {relationship.chapter.title}
         </p>
         {relationship.evidence ? (
-          <blockquote className="mt-3 flex gap-2 text-xs italic leading-6 text-accent">
-            <Quote className="mt-1 size-3 shrink-0" />{relationship.evidence}
+          <blockquote className="mt-3 border-l border-accent/55 pl-3 font-serif text-sm leading-7 text-foreground/80">
+            {relationship.evidence}
           </blockquote>
         ) : <p className="mt-3 text-xs text-muted">此关系没有直接证据摘录。</p>}
         <Link
           href={chapterEvidenceHref(bookId, relationship.chapter.id, relationship)}
-          className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-primary"
+          className="mt-4 inline-flex items-center gap-1 font-serif text-sm text-accent hover:underline"
         >
           阅读对应章节 <ArrowUpRight className="size-3" />
         </Link>
@@ -432,9 +429,9 @@ function CharacterDetails({ node, relationships, names, onSelectRelationship }: 
   onSelectRelationship: (relationship: RelationshipEdge) => void;
 }) {
   return (
-    <Card className="p-5 lg:sticky lg:top-24">
-      <p className="text-[11px] font-bold uppercase tracking-[.14em] text-accent">Character focus</p>
-      <h3 className="mt-2 font-serif text-2xl font-semibold">{node.label}</h3>
+    <Card className="p-5 lg:sticky lg:top-20">
+      <p className="eyebrow">此人</p>
+      <h3 className="mt-3 font-serif text-2xl font-semibold tracking-tight">{node.label}</h3>
       {node.aliases.length ? <p className="mt-1 text-xs text-muted">别名：{node.aliases.join("、")}</p> : null}
       <p className="mt-4 text-sm leading-7 text-muted">{node.description || "暂无人物简介。"}</p>
       <Button asChild className="mt-4 w-full" size="sm">
@@ -453,7 +450,7 @@ function CharacterDetails({ node, relationships, names, onSelectRelationship }: 
                 key={relationship.id}
                 type="button"
                 onClick={() => onSelectRelationship(relationship)}
-                className="flex w-full items-center justify-between gap-3 rounded-lg bg-muted-soft/65 px-3 py-2 text-left text-xs transition hover:bg-muted-soft"
+                className="flex w-full items-center justify-between gap-3 border-b py-2 text-left text-xs transition last:border-b-0 hover:text-accent"
               >
                 <span className="truncate font-semibold">{names.get(counterpart)}</span>
                 <span className="shrink-0 text-muted">{relationshipLabels[relationship.relationship_type]}</span>

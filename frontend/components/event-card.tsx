@@ -1,14 +1,12 @@
 import Link from "next/link";
-import { ArrowUpRight, BookText, Quote } from "lucide-react";
 import { Importance } from "@/components/importance";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import type { EventDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function EventCard({ event, compact = false }: { event: EventDetail; compact?: boolean }) {
   return (
-    <Card className={cn("p-5", compact && "p-4")}>
+    <article className={cn("catalog-row border-b py-5", compact && "py-4")}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -18,39 +16,37 @@ export function EventCard({ event, compact = false }: { event: EventDetail; comp
             </Badge>
             <Importance value={event.importance} compact />
           </div>
-          <h3 className={cn("mt-3 font-serif font-semibold", compact ? "text-lg" : "text-xl")}>{event.title}</h3>
+          <h3 className={cn("mt-2 font-serif font-semibold tracking-tight", compact ? "text-lg" : "text-xl")}>{event.title}</h3>
         </div>
-        <ButtonLink event={event} iconOnly />
+        <EvidenceLink event={event} />
       </div>
-      <p className="mt-2 text-sm leading-6 text-muted">{event.description}</p>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{event.description}</p>
       {event.characters.length ? (
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
           {event.characters.map((character) => (
-            <Link key={character.id} href={`/characters/${character.id}`} className="rounded-full bg-muted-soft px-2.5 py-1 text-xs font-medium hover:text-primary">
+            <Link key={character.id} href={`/characters/${character.id}`} className="font-serif text-sm hover:text-accent">
               {character.canonical_name}
             </Link>
           ))}
-        </div>
+        </p>
       ) : null}
       {!compact ? (
-        <blockquote className="mt-4 border-l-2 border-accent/45 pl-3 text-xs italic leading-6 text-muted">
-          <Quote className="mr-1 inline size-3" />{event.evidence}
+        <blockquote className="mt-3 max-w-2xl border-l border-accent/55 pl-3 font-serif text-sm leading-7 text-foreground/80">
+          {event.evidence}
         </blockquote>
       ) : null}
-    </Card>
+    </article>
   );
 }
 
-function ButtonLink({ event, iconOnly }: { event: EventDetail; iconOnly?: boolean }) {
+function EvidenceLink({ event }: { event: EventDetail }) {
   return (
     <Link
       href={`/books/${event.novel_id}/chapters/${event.chapter.id}?event=${event.id}`}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border bg-white px-2.5 py-2 text-xs font-semibold text-primary hover:border-primary/40"
+      className="shrink-0 font-serif text-sm text-accent hover:underline"
       aria-label={`查看 ${event.title} 的原文证据`}
     >
-      <BookText className="size-3.5" />
-      {!iconOnly ? "查看原文" : null}
-      <ArrowUpRight className="size-3" />
+      原文
     </Link>
   );
 }
