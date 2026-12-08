@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BookOpenText, Quote } from "lucide-react";
@@ -16,10 +16,16 @@ import { cn } from "@/lib/utils";
 export function ChapterReader({ bookId, chapterId }: { bookId: number; chapterId: number }) {
   const searchParams = useSearchParams();
   const requestedEventId = Number(searchParams.get("event"));
+  const startParam = Number(searchParams.get("start"));
+  const endParam = Number(searchParams.get("end"));
+  const evidenceRange =
+    Number.isInteger(startParam) && Number.isInteger(endParam) && startParam >= 0 && endParam > startParam
+      ? { start: startParam, end: endParam }
+      : null;
   const chapter = useApiQuery<ChapterDetail>(`/api/chapters/${chapterId}`);
   const events = useApiQuery<EventListResponse>(`/api/books/${bookId}/events?chapter_id=${chapterId}`);
-  const [selectedId, setSelectedId] = useState<number | null>(Number.isFinite(requestedEventId) && requestedEventId > 0 ? requestedEventId : null);
-  const effectiveSelectedId = selectedId ?? events.data?.items[0]?.id ?? null;
+  const [selectedId, setSelectedId] = useState<number | null>(Number.isInteger(requestedEventId) && requestedEventId > 0 ? requestedEventId : null);
+  const effectiveSelectedId = selectedId ?? (evidenceRange ? null : events.data?.items[0]?.id ?? null);
   const selectedEvent = events.data?.items.find((event) => event.id === effectiveSelectedId) ?? null;
 
   if (chapter.loading || events.loading) return <main className="page-shell py-10"><LoadingGrid count={2} /></main>;
@@ -57,7 +63,7 @@ export function ChapterReader({ bookId, chapterId }: { bookId: number; chapterId
               <span className="flex items-center gap-2 text-sm font-semibold"><BookOpenText className="size-4 text-primary" />原文</span>
               {selectedEvent ? <Badge variant="accent">已定位证据</Badge> : null}
             </div>
-            <div className="p-5 sm:p-8"><EvidenceText chapter={chapter.data} event={selectedEvent} /></div>
+            <div className="p-5 sm:p-8"><EvidenceText chapter={chapter.data} event={selectedEvent} range={evidenceRange} /></div>
           </Card>
         </article>
 
@@ -81,23 +87,62 @@ export function ChapterReader({ bookId, chapterId }: { bookId: number; chapterId
   );
 }
 
-function EvidenceText({ chapter, event }: { chapter: ChapterDetail; event: EventDetail | null }) {
+function EvidenceText({
+  chapter,
+  event,
+  range,
+}: {
+  chapter: ChapterDetail;
+  event: EventDetail | null;
+  range: { start: number; end: number } | null;
+}) {
+  const markRef = useRef<HTMLElement>(null);
   const parts = useMemo(() => {
-    if (!event) return null;
-    let start = event.source_start ?? chapter.raw_text.indexOf(event.evidence);
-    let end = event.source_end ?? start + event.evidence.length;
-    if (start < 0 || end < start || chapter.raw_text.slice(start, end) !== event.evidence) {
-      start = chapter.raw_text.indexOf(event.evidence);
-      end = start + event.evidence.length;
-    }
-    if (start < 0) return null;
-    return [chapter.raw_text.slice(0, start), chapter.raw_text.slice(start, end), chapter.raw_text.slice(end)] as const;
-  }, [chapter.raw_text, event]);
+    const span = event ? eventSpan(chapter.raw_text, event) : rangeSpan(chapter.raw_text, range);
+    if (!span) return null;
+    return [
+      chapter.raw_text.slice(0, span.start),
+      chapter.raw_text.slice(span.start, span.end),
+      chapter.raw_text.slice(span.end),
+    ] as const;
+  }, [chapter.raw_text, event, range]);
+
+  useEffect(() => {
+    if (!parts) return;
+    markRef.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [parts]);
 
   if (!parts) return <div className="reading-copy">{chapter.raw_text}</div>;
   return (
     <div className="reading-copy">
-      {parts[0]}<mark className="rounded bg-[#f4cdbb] px-0.5 text-foreground ring-2 ring-accent/20">{parts[1]}</mark>{parts[2]}
+      {parts[0]}
+      <mark
+        ref={markRef}
+        id="evidence-highlight"
+        className="rounded bg-[#f4cdbb] px-0.5 text-foreground ring-2 ring-accent/20"
+      >
+        {parts[1]}
+      </mark>
+      {parts[2]}
     </div>
   );
+}
+
+function eventSpan(rawText: string, event: EventDetail): { start: number; end: number } | null {
+  let start = event.source_start ?? rawText.indexOf(event.evidence);
+  let end = event.source_end ?? start + event.evidence.length;
+  if (start < 0 || end < start || rawText.slice(start, end) !== event.evidence) {
+    start = rawText.indexOf(event.evidence);
+    end = start + event.evidence.length;
+  }
+  if (start < 0) return null;
+  return { start, end };
+}
+
+function rangeSpan(
+  rawText: string,
+  range: { start: number; end: number } | null,
+): { start: number; end: number } | null {
+  if (!range || range.start < 0 || range.end > rawText.length || range.end <= range.start) return null;
+  return range;
 }

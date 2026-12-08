@@ -26,6 +26,12 @@ The backend remains one deployable service, but its API, parsing, LLM, entity-re
 
 V1 uses FastAPI in-process background tasks so uploads return immediately. This is deliberately simple, but tasks are not durable across process restarts. The processing interface is kept isolated so a durable worker can replace it later without changing the REST contract.
 
+Book jobs stay in the API process. There is no Redis or external queue. An `asyncio.Semaphore` (`MAX_CONCURRENT_BOOKS`, default 2) caps how many books run at once, and each book is single-flight: a second retry or reprocess while that book is queued or running returns HTTP 409. The semaphore and the in-flight set are process-local, so the API is run as one worker. On startup, novels still marked `processing` are marked `failed` and can be resumed.
+
+Each completion's token usage is stored on the chapter that committed it. Calls that fail before that commit are kept as overhead on the novel. The book total is the sum of chapter usage, synthesis usage, and overhead, so a retry does not count finished chapters again. A SHA-256 of the upload is stored on the novel; an identical file returns HTTP 409 with the existing book unless the client sends `force=true`.
+
+Ambiguous character names in one chapter are sent to the model together when more than one name still needs a decision. Prompts describe a generic main narrative. Book-specific role splits are optional configuration (`NARRATIVE_SEPARATED_ROLES`), not part of the default prompt. A detected chapter is extracted as one unit so evidence offsets stay aligned with the stored text.
+
 ### Entity resolution policy
 
 Cross-chapter character resolution is deliberately conservative. Names are Unicode-normalized before exact canonical and alias matching. Automatic heuristic merges are limited to high-confidence cases such as removable honorifics, a shared explicit title plus one-token name expansion, or a non-generic Chinese surname prefix. Merely sharing a surname, role, or given name only creates an LLM candidate; it never triggers an automatic merge. The structured LLM fallback sees at most five plausible candidates, may only return one of their IDs, and must exceed a confidence threshold. Otherwise the character remains separate.

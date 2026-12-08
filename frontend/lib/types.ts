@@ -25,13 +25,21 @@ export interface BookListResponse {
   total: number;
 }
 
+export interface LLMUsageStats {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  call_count: number;
+}
+
 export interface BookDetail extends BookSummary {
   source_filename: string;
   error_message: string | null;
-  chapter_detection: "heading" | "fallback" | null;
+  chapter_detection: "heading" | "fallback" | "epub_spine" | null;
   processing_warnings: string[];
   generated_summary: string | null;
   narrative_structure: NarrativeStructure;
+  llm_usage: LLMUsageStats;
 }
 
 export interface BookStatusResponse {
@@ -40,8 +48,9 @@ export interface BookStatusResponse {
   total_chapters: number;
   processed_chapters: number;
   error_message: string | null;
-  chapter_detection: "heading" | "fallback" | null;
+  chapter_detection: "heading" | "fallback" | "epub_spine" | null;
   processing_warnings: string[];
+  llm_usage: LLMUsageStats;
 }
 
 export interface BookUploadResponse {
@@ -60,6 +69,7 @@ export interface ChapterSummary extends ChapterReference {
   summary: string | null;
   event_count: number;
   narrative_segments: NarrativeSegment[];
+  llm_usage: LLMUsageStats;
 }
 
 export interface ChapterListResponse {
@@ -138,6 +148,8 @@ export interface RelationshipEdge {
   description: string;
   chapter: ChapterReference;
   evidence: string | null;
+  source_start: number | null;
+  source_end: number | null;
   narrative_scope: NarrativeScope;
   narrative_work: string | null;
 }

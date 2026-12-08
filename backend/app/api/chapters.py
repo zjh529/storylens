@@ -8,6 +8,7 @@ from app.api.dependencies import require_book
 from app.db.session import get_session
 from app.models import Chapter, Event
 from app.schemas.chapters import ChapterDetail, ChapterListResponse, ChapterSummary
+from app.schemas.usage import LLMUsage
 
 router = APIRouter(tags=["chapters"])
 
@@ -58,4 +59,10 @@ def _chapter_summary(chapter: Chapter, event_count: int) -> ChapterSummary:
         summary=chapter.summary,
         event_count=event_count,
         narrative_segments=chapter.narrative_segments or [],
+        llm_usage=LLMUsage(
+            input_tokens=chapter.llm_input_tokens,
+            output_tokens=chapter.llm_output_tokens,
+            total_tokens=chapter.llm_total_tokens,
+            call_count=chapter.llm_call_count,
+        ),
     )

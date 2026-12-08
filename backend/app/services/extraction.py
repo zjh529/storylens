@@ -3,6 +3,7 @@ import unicodedata
 
 from app.models.enums import NarrativeScope
 from app.schemas.extraction import ChapterExtraction, ExtractedEvent, ExtractedRelationship
+from app.services.narrative_profile import NarrativeProfile, role_separation_instruction
 
 SYSTEM_PROMPT = """You extract factual story information from one novel chapter.
 
@@ -24,12 +25,11 @@ Narrative-layer rules:
 - Events, characters, and relationships must carry the scope in which they exist. Never create
   relationships across layers merely because one character reads or discusses another story.
 - Qualify unnamed embedded narrators with their work, for example “《作品名》的无名叙述者”, rather
-  than generic names such as “我”, “叙述者”, “你”, or “主人公”.
-- In the frame story, keep recurring reader roles stable. Reuse a known canonical name when the
-  supplied previous-character context shows the same person; put textual role variants in aliases.
-- The main second-person reader ("读者"/"你"/male reader) and the female reader
-  ("女读者"/female reader) are distinct characters. Never alias or merge one to the other unless
-  the source explicitly gives both roles to the same named person.
+  than generic names such as “我”, “叙述者”, or “主人公”.
+- Within one narrative layer, keep a recurring unnamed role stable. Reuse a known canonical
+  name when previous-character context shows the same person; put textual variants in aliases.
+- Do not merge two roles the chapter treats as different people. A later proper name may replace a
+  generic role only when the text identifies them as the same person.
 
 Do not infer symbolism, metaphor, themes, authorial intent, hidden motives, psychological diagnoses,
 foreshadowing, literary value, or facts not established by the text.
@@ -52,6 +52,7 @@ def build_chapter_extraction_messages(
     raw_text: str,
     known_characters: list[dict[str, object]] | None = None,
     previous_summaries: list[str] | None = None,
+    narrative_profile: NarrativeProfile | None = None,
 ) -> list[dict[str, str]]:
     if chapter_number < 1:
         raise ValueError("chapter_number must be positive")
@@ -83,8 +84,12 @@ def build_chapter_extraction_messages(
         f"{clean_text}\n"
         "</chapter_text>"
     )
+    system_prompt = SYSTEM_PROMPT
+    separation = role_separation_instruction(narrative_profile or NarrativeProfile())
+    if separation:
+        system_prompt = f"{SYSTEM_PROMPT}\n{separation}\n"
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
 

@@ -1,8 +1,9 @@
 import logging
 import unicodedata
 from collections.abc import Sequence
+from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from app.schemas.entity_resolution import (
     CharacterIdentity,
@@ -11,6 +12,7 @@ from app.schemas.entity_resolution import (
     ResolutionMethod,
 )
 from app.schemas.extraction import ExtractedCharacter
+from app.services.narrative_profile import NarrativeProfile
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,7 @@ _GENERIC_CHINESE_NAMES = {
 _HIGH_CONFIDENCE = 0.9
 _PLAUSIBLE_CONFIDENCE = 0.68
 _MAX_LLM_CANDIDATES = 5
+_MAX_LLM_BATCH = 8
 
 
 class CharacterResolutionProvider(Protocol):
@@ -62,30 +65,110 @@ class CharacterResolutionProvider(Protocol):
     ) -> CharacterResolutionDecision: ...
 
 
+@runtime_checkable
+class BatchCharacterResolutionProvider(Protocol):
+    async def resolve_characters(
+        self,
+        *,
+        items: Sequence[tuple[ExtractedCharacter, Sequence[CharacterIdentity]]],
+    ) -> Sequence[CharacterResolutionDecision]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class AmbiguousCharacter:
+    extracted: ExtractedCharacter
+    candidates: tuple[CharacterIdentity, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedCharacter:
+    extracted: ExtractedCharacter
+    resolution: EntityResolutionResult
+    resolution_id: int
+
+
 class EntityResolutionService:
     def __init__(
         self,
         llm_service: CharacterResolutionProvider | None = None,
         *,
         llm_merge_threshold: float = 0.85,
+        narrative_profile: NarrativeProfile | None = None,
     ) -> None:
         if not 0 <= llm_merge_threshold <= 1:
             raise ValueError("llm_merge_threshold must be between 0 and 1")
         self._llm_service = llm_service
         self._llm_merge_threshold = llm_merge_threshold
+        self._narrative_profile = narrative_profile or NarrativeProfile()
 
     async def resolve(
         self,
         extracted: ExtractedCharacter,
         existing_characters: Sequence[CharacterIdentity],
     ) -> EntityResolutionResult:
+        previewed = self.preview(extracted, existing_characters)
+        if isinstance(previewed, EntityResolutionResult):
+            return previewed
+        decisions = await self._decide([previewed])
+        return decisions[0]
+
+    async def resolve_chapter(
+        self,
+        extracted_characters: Sequence[ExtractedCharacter],
+        existing_characters: Sequence[CharacterIdentity],
+    ) -> list[ResolvedCharacter]:
+        """Resolve one chapter, batching ambiguous names into fewer LLM calls.
+
+        Deterministic matches are applied immediately so later names in the
+        chapter can see them. A run of names that still need the model is sent
+        together. Decisions in that run are applied in order, and a later name
+        that becomes a deterministic match of an earlier decision keeps the
+        local match.
+        """
+        identities = list(existing_characters)
+        next_temporary_id = max((identity.id for identity in identities), default=0) + 1
+        resolved: list[ResolvedCharacter] = []
+        index = 0
+        characters = list(extracted_characters)
+        while index < len(characters):
+            current = self.preview(characters[index], identities)
+            if isinstance(current, EntityResolutionResult):
+                next_temporary_id = _commit_resolution(
+                    resolved, identities, characters[index], current, next_temporary_id
+                )
+                index += 1
+                continue
+
+            pending = [current]
+            index += 1
+            while index < len(characters) and len(pending) < _MAX_LLM_BATCH:
+                nxt = self.preview(characters[index], identities)
+                if not isinstance(nxt, AmbiguousCharacter):
+                    break
+                pending.append(nxt)
+                index += 1
+
+            decisions = await self._decide(pending)
+            for item, decision in zip(pending, decisions, strict=True):
+                rechecked = self.preview(item.extracted, identities)
+                chosen = rechecked if isinstance(rechecked, EntityResolutionResult) else decision
+                next_temporary_id = _commit_resolution(
+                    resolved, identities, item.extracted, chosen, next_temporary_id
+                )
+        return resolved
+
+    def preview(
+        self,
+        extracted: ExtractedCharacter,
+        existing_characters: Sequence[CharacterIdentity],
+    ) -> EntityResolutionResult | AmbiguousCharacter:
         incoming_names = _unique_names([extracted.name, *extracted.aliases])
         existing_characters = [
             character
             for character in existing_characters
             if character.narrative_scope is extracted.narrative_scope
             and (character.narrative_work or "") == (extracted.narrative_work or "")
-            and not _generic_role_conflict(incoming_names, character)
+            and not self._narrative_profile.roles_conflict(incoming_names, character.canonical_name)
         ]
         if not existing_characters:
             return _create_result(extracted, method="new", confidence=1.0, reason="no candidates")
@@ -120,34 +203,45 @@ class EntityResolutionService:
         if not llm_candidates or self._llm_service is None:
             reason = "no plausible candidates" if not llm_candidates else "ambiguous without LLM"
             return _create_result(extracted, method="new", confidence=1.0, reason=reason)
+        return AmbiguousCharacter(extracted=extracted, candidates=tuple(llm_candidates))
 
-        logger.info("entity resolution LLM fallback candidates=%d", len(llm_candidates))
-        decision = await self._llm_service.resolve_character(
-            extracted=extracted,
-            candidates=llm_candidates,
-        )
-        if (
-            decision.action == "merge"
-            and decision.character_id is not None
-            and decision.confidence >= self._llm_merge_threshold
-        ):
-            matched = candidate_map.get(decision.character_id)
-            if matched is not None:
-                logger.info("entity matched character_id=%d method=llm", matched.id)
-                return _merge_result(
-                    extracted,
-                    matched,
-                    method="llm",
-                    confidence=decision.confidence,
-                    reason=decision.reason,
+    async def _decide(
+        self, pending: Sequence[AmbiguousCharacter]
+    ) -> list[EntityResolutionResult]:
+        if not pending:
+            return []
+        if self._llm_service is None:
+            return [
+                _create_result(
+                    item.extracted, method="new", confidence=1.0, reason="ambiguous without LLM"
                 )
+                for item in pending
+            ]
 
-        return _create_result(
-            extracted,
-            method="llm",
-            confidence=decision.confidence,
-            reason=decision.reason,
-        )
+        items = [(item.extracted, item.candidates) for item in pending]
+        if len(pending) > 1 and isinstance(self._llm_service, BatchCharacterResolutionProvider):
+            logger.info("entity resolution LLM batch items=%d", len(pending))
+            decisions = list(await self._llm_service.resolve_characters(items=items))
+        else:
+            decisions = []
+            for extracted, candidates in items:
+                logger.info("entity resolution LLM fallback candidates=%d", len(candidates))
+                decisions.append(
+                    await self._llm_service.resolve_character(
+                        extracted=extracted, candidates=candidates
+                    )
+                )
+        if len(decisions) != len(pending):
+            raise ValueError("character resolution batch size mismatch")
+        return [
+            _result_from_decision(
+                item.extracted,
+                item.candidates,
+                decision,
+                merge_threshold=self._llm_merge_threshold,
+            )
+            for item, decision in zip(pending, decisions, strict=True)
+        ]
 
 
 def normalize_character_name(name: str) -> str:
@@ -333,19 +427,91 @@ _GENERIC_ROLE_NAMES = {
     "我",
 }
 
-_MAIN_READER_ROLE_NAMES = {"reader", "male reader", "you", "读者", "男读者", "你"}
-_FEMALE_READER_ROLE_NAMES = {"female reader", "女读者"}
-
-
-def _generic_role_conflict(incoming_names: Sequence[str], character: CharacterIdentity) -> bool:
-    """Keep the frame reader and female reader separate, even through loose aliases."""
-    incoming_keys = {normalize_character_name(name) for name in incoming_names}
-    existing_key = normalize_character_name(character.canonical_name)
-    return (
-        existing_key in _MAIN_READER_ROLE_NAMES and bool(incoming_keys & _FEMALE_READER_ROLE_NAMES)
-    ) or (
-        existing_key in _FEMALE_READER_ROLE_NAMES and bool(incoming_keys & _MAIN_READER_ROLE_NAMES)
+def _result_from_decision(
+    extracted: ExtractedCharacter,
+    candidates: Sequence[CharacterIdentity],
+    decision: CharacterResolutionDecision,
+    *,
+    merge_threshold: float,
+) -> EntityResolutionResult:
+    if decision.action == "merge" and decision.character_id is not None:
+        if decision.confidence >= merge_threshold:
+            matched = next(
+                (candidate for candidate in candidates if candidate.id == decision.character_id),
+                None,
+            )
+            if matched is not None:
+                logger.info("entity matched character_id=%d method=llm", matched.id)
+                return _merge_result(
+                    extracted,
+                    matched,
+                    method="llm",
+                    confidence=decision.confidence,
+                    reason=decision.reason,
+                )
+    return _create_result(
+        extracted,
+        method="llm",
+        confidence=decision.confidence,
+        reason=decision.reason,
     )
+
+
+def _commit_resolution(
+    resolved: list[ResolvedCharacter],
+    identities: list[CharacterIdentity],
+    extracted: ExtractedCharacter,
+    resolution: EntityResolutionResult,
+    next_temporary_id: int,
+) -> int:
+    if resolution.action == "create":
+        resolution_id = next_temporary_id
+        next_temporary_id += 1
+        identities.append(
+            CharacterIdentity(
+                id=resolution_id,
+                canonical_name=resolution.canonical_name,
+                aliases=list(resolution.aliases_to_add),
+                description=extracted.description,
+                narrative_scope=extracted.narrative_scope,
+                narrative_work=extracted.narrative_work,
+            )
+        )
+    else:
+        if resolution.matched_character_id is None:
+            raise ValueError("Merge resolution is missing a character ID")
+        resolution_id = resolution.matched_character_id
+        _replace_identity(
+            identities,
+            resolution_id,
+            resolution.canonical_name,
+            resolution.aliases_to_add,
+        )
+    resolved.append(
+        ResolvedCharacter(
+            extracted=extracted,
+            resolution=resolution,
+            resolution_id=resolution_id,
+        )
+    )
+    return next_temporary_id
+
+
+def _replace_identity(
+    identities: list[CharacterIdentity],
+    character_id: int,
+    canonical_name: str,
+    aliases: Sequence[str],
+) -> None:
+    for index, identity in enumerate(identities):
+        if identity.id != character_id:
+            continue
+        combined = _unique_names([*identity.aliases, *aliases])
+        identities[index] = identity.model_copy(
+            update={"canonical_name": canonical_name, "aliases": combined}
+        )
+        return
+    raise ValueError("Resolved character candidate no longer exists")
 
 
 def _preferred_canonical_name(existing: str, incoming: str) -> str:

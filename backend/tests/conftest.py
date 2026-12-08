@@ -1,10 +1,19 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
+import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.models  # noqa: F401
 from app.db.base import Base
+from app.pipeline.job_gate import reset_job_gate
+
+
+@pytest.fixture(autouse=True)
+def _reset_book_job_gate() -> Iterator[None]:
+    reset_job_gate()
+    yield
+    reset_job_gate()
 
 
 @pytest_asyncio.fixture

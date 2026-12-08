@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     llm_structured_output_mode: Literal["json_schema", "json_object"] = "json_schema"
     llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     llm_thinking_type: Literal["enabled", "disabled"] | None = None
+    # In-process cap. Book jobs are not coordinated across processes; run one worker.
+    max_concurrent_books: int = Field(default=2, ge=1, le=32)
+    # Optional role groups that must not merge. Groups are separated by ';',
+    # names inside a group by '|'. Empty means generic main-narrative behavior.
+    narrative_separated_roles: str = ""
 
 
 @lru_cache

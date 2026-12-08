@@ -25,6 +25,43 @@ class Novel(Base):
             name="processed_not_above_total",
         ),
         Index("ix_novels_status_created_at", "status", "created_at"),
+        Index("ix_novels_content_hash", "content_hash"),
+        CheckConstraint("llm_input_tokens >= 0", name="novel_llm_input_tokens_nonnegative"),
+        CheckConstraint("llm_output_tokens >= 0", name="novel_llm_output_tokens_nonnegative"),
+        CheckConstraint("llm_total_tokens >= 0", name="novel_llm_total_tokens_nonnegative"),
+        CheckConstraint("llm_call_count >= 0", name="novel_llm_call_count_nonnegative"),
+        CheckConstraint(
+            "llm_synthesis_input_tokens >= 0",
+            name="novel_llm_synthesis_input_tokens_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_synthesis_output_tokens >= 0",
+            name="novel_llm_synthesis_output_tokens_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_synthesis_total_tokens >= 0",
+            name="novel_llm_synthesis_total_tokens_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_synthesis_call_count >= 0",
+            name="novel_llm_synthesis_call_count_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_overhead_input_tokens >= 0",
+            name="novel_llm_overhead_input_tokens_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_overhead_output_tokens >= 0",
+            name="novel_llm_overhead_output_tokens_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_overhead_total_tokens >= 0",
+            name="novel_llm_overhead_total_tokens_nonnegative",
+        ),
+        CheckConstraint(
+            "llm_overhead_call_count >= 0",
+            name="novel_llm_overhead_call_count_nonnegative",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -36,6 +73,19 @@ class Novel(Base):
         JSON, default=dict, server_default="{}"
     )
     source_filename: Mapped[str] = mapped_column(String(500))
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    llm_input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_output_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_total_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_call_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_synthesis_input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_synthesis_output_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_synthesis_total_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_synthesis_call_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_overhead_input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_overhead_output_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_overhead_total_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    llm_overhead_call_count: Mapped[int] = mapped_column(default=0, server_default="0")
     status: Mapped[NovelStatus] = mapped_column(
         SQLEnum(
             NovelStatus,

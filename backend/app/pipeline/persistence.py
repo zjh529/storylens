@@ -2,7 +2,7 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -21,6 +21,7 @@ from app.schemas.book_parser import ParsedBook
 from app.schemas.entity_resolution import CharacterIdentity
 from app.schemas.extraction import ChapterExtraction
 from app.schemas.synthesis import BookSynthesis
+from app.schemas.usage import LLMUsage
 from app.services.entity_resolution import normalize_character_name
 
 SessionFactory = async_sessionmaker[AsyncSession]
@@ -136,6 +137,7 @@ async def persist_chapter_extraction(
     chapter: ChapterWork,
     extraction: ChapterExtraction,
     character_plans: Sequence[PlannedCharacter],
+    usage: LLMUsage | None = None,
 ) -> None:
     async with session_factory.begin() as session:
         novel = await session.scalar(select(Novel).where(Novel.id == novel_id).with_for_update())
@@ -197,6 +199,11 @@ async def persist_chapter_extraction(
         stored_chapter.narrative_segments = [
             segment.model_dump(mode="json") for segment in extraction.narrative_segments
         ]
+        recorded_usage = usage or LLMUsage()
+        stored_chapter.llm_input_tokens = recorded_usage.input_tokens
+        stored_chapter.llm_output_tokens = recorded_usage.output_tokens
+        stored_chapter.llm_total_tokens = recorded_usage.total_tokens
+        stored_chapter.llm_call_count = recorded_usage.call_count
         for extracted_event in extraction.events:
             source_start = stored_chapter.raw_text.find(extracted_event.evidence)
             if source_start < 0:
@@ -258,6 +265,8 @@ async def persist_chapter_extraction(
             )
 
         novel.processed_chapters += 1
+        await session.flush()
+        await _refresh_novel_usage(session, novel)
 
 
 async def mark_novel_ready(session_factory: SessionFactory, novel_id: int) -> None:
@@ -431,7 +440,10 @@ async def load_chapter_synthesis_data(
 
 
 async def persist_book_synthesis(
-    session_factory: SessionFactory, novel_id: int, synthesis: BookSynthesis
+    session_factory: SessionFactory,
+    novel_id: int,
+    synthesis: BookSynthesis,
+    usage: LLMUsage | None = None,
 ) -> None:
     async with session_factory.begin() as session:
         novel = await session.get(Novel, novel_id)
@@ -439,6 +451,63 @@ async def persist_book_synthesis(
             raise PipelinePersistenceError("Novel is unavailable for synthesis persistence")
         novel.generated_summary = synthesis.overview
         novel.narrative_structure = synthesis.model_dump(mode="json")
+        recorded_usage = usage or LLMUsage()
+        novel.llm_synthesis_input_tokens = recorded_usage.input_tokens
+        novel.llm_synthesis_output_tokens = recorded_usage.output_tokens
+        novel.llm_synthesis_total_tokens = recorded_usage.total_tokens
+        novel.llm_synthesis_call_count = recorded_usage.call_count
+        await _refresh_novel_usage(session, novel)
+
+
+async def record_unassigned_usage(
+    session_factory: SessionFactory, novel_id: int, usage: LLMUsage
+) -> None:
+    """Keep tokens from a chapter attempt that did not commit.
+
+    Retry recomputes the book rollup from stored chapters, so these calls are
+    kept aside and added back instead of being dropped or counted twice.
+    """
+    if (
+        usage.call_count == 0
+        and usage.input_tokens == 0
+        and usage.output_tokens == 0
+        and usage.total_tokens == 0
+    ):
+        return
+    async with session_factory.begin() as session:
+        novel = await session.get(Novel, novel_id)
+        if novel is None:
+            return
+        novel.llm_overhead_input_tokens += usage.input_tokens
+        novel.llm_overhead_output_tokens += usage.output_tokens
+        novel.llm_overhead_total_tokens += usage.total_tokens
+        novel.llm_overhead_call_count += usage.call_count
+        await _refresh_novel_usage(session, novel)
+
+
+async def _refresh_novel_usage(session: AsyncSession, novel: Novel) -> None:
+    totals = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(Chapter.llm_input_tokens), 0),
+                func.coalesce(func.sum(Chapter.llm_output_tokens), 0),
+                func.coalesce(func.sum(Chapter.llm_total_tokens), 0),
+                func.coalesce(func.sum(Chapter.llm_call_count), 0),
+            ).where(Chapter.novel_id == novel.id)
+        )
+    ).one()
+    novel.llm_input_tokens = int(totals[0]) + novel.llm_synthesis_input_tokens + (
+        novel.llm_overhead_input_tokens
+    )
+    novel.llm_output_tokens = int(totals[1]) + novel.llm_synthesis_output_tokens + (
+        novel.llm_overhead_output_tokens
+    )
+    novel.llm_total_tokens = int(totals[2]) + novel.llm_synthesis_total_tokens + (
+        novel.llm_overhead_total_tokens
+    )
+    novel.llm_call_count = int(totals[3]) + novel.llm_synthesis_call_count + (
+        novel.llm_overhead_call_count
+    )
 
 
 async def reset_novel_extraction(session: AsyncSession, novel: Novel) -> None:
@@ -455,8 +524,24 @@ async def reset_novel_extraction(session: AsyncSession, novel: Novel) -> None:
     for chapter in chapters:
         chapter.summary = None
         chapter.narrative_segments = []
+        chapter.llm_input_tokens = 0
+        chapter.llm_output_tokens = 0
+        chapter.llm_total_tokens = 0
+        chapter.llm_call_count = 0
     novel.processed_chapters = 0
     novel.generated_summary = None
     novel.narrative_structure = {}
     novel.error_message = None
+    novel.llm_input_tokens = 0
+    novel.llm_output_tokens = 0
+    novel.llm_total_tokens = 0
+    novel.llm_call_count = 0
+    novel.llm_synthesis_input_tokens = 0
+    novel.llm_synthesis_output_tokens = 0
+    novel.llm_synthesis_total_tokens = 0
+    novel.llm_synthesis_call_count = 0
+    novel.llm_overhead_input_tokens = 0
+    novel.llm_overhead_output_tokens = 0
+    novel.llm_overhead_total_tokens = 0
+    novel.llm_overhead_call_count = 0
     novel.status = NovelStatus.PROCESSING

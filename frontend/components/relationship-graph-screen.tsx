@@ -35,7 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useApiQuery } from "@/hooks/use-api-query";
-import { relationshipLabels } from "@/lib/format";
+import { chapterEvidenceHref, relationshipLabels } from "@/lib/format";
 import type {
   RelationshipEdge,
   RelationshipGraphResponse,
@@ -415,7 +415,7 @@ function RelationshipDetails({ bookId, names, selected }: {
           </blockquote>
         ) : <p className="mt-3 text-xs text-muted">此关系没有直接证据摘录。</p>}
         <Link
-          href={`/books/${bookId}/chapters/${relationship.chapter.id}`}
+          href={chapterEvidenceHref(bookId, relationship.chapter.id, relationship)}
           className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-primary"
         >
           阅读对应章节 <ArrowUpRight className="size-3" />

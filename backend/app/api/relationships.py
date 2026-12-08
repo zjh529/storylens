@@ -48,6 +48,26 @@ async def get_relationship_graph(
         .unique()
         .all()
     )
+    edges: list[RelationshipEdge] = []
+    for relationship in relationships:
+        source_start, source_end = _evidence_span(
+            relationship.chapter.raw_text, relationship.evidence
+        )
+        edges.append(
+            RelationshipEdge(
+                id=relationship.id,
+                source=relationship.source_character_id,
+                target=relationship.target_character_id,
+                relationship_type=relationship.relationship_type,
+                description=relationship.description,
+                chapter=chapter_reference(relationship.chapter),
+                evidence=relationship.evidence,
+                source_start=source_start,
+                source_end=source_end,
+                narrative_scope=relationship.narrative_scope,
+                narrative_work=relationship.narrative_work or None,
+            )
+        )
     return RelationshipGraphResponse(
         nodes=[
             RelationshipNode(
@@ -61,18 +81,14 @@ async def get_relationship_graph(
             )
             for character in characters
         ],
-        edges=[
-            RelationshipEdge(
-                id=relationship.id,
-                source=relationship.source_character_id,
-                target=relationship.target_character_id,
-                relationship_type=relationship.relationship_type,
-                description=relationship.description,
-                chapter=chapter_reference(relationship.chapter),
-                evidence=relationship.evidence,
-                narrative_scope=relationship.narrative_scope,
-                narrative_work=relationship.narrative_work or None,
-            )
-            for relationship in relationships
-        ],
+        edges=edges,
     )
+
+
+def _evidence_span(raw_text: str, evidence: str | None) -> tuple[int | None, int | None]:
+    if not evidence:
+        return None, None
+    start = raw_text.find(evidence)
+    if start < 0:
+        return None, None
+    return start, start + len(evidence)

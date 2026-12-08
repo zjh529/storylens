@@ -7,6 +7,7 @@ from app.models.enums import NarrativeScope
 from app.schemas.entity_resolution import CharacterIdentity, CharacterResolutionDecision
 from app.schemas.extraction import ExtractedCharacter
 from app.services.entity_resolution import EntityResolutionService, normalize_character_name
+from app.services.narrative_profile import narrative_profile_from_settings
 
 
 def extracted(
@@ -190,13 +191,27 @@ async def test_same_name_in_different_narrative_layers_stays_separate() -> None:
 
 
 @pytest.mark.asyncio
-async def test_main_reader_and_female_reader_never_merge_through_loose_aliases() -> None:
+async def test_default_profile_does_not_special_case_reader_roles() -> None:
+    service = EntityResolutionService()
+
+    result = await service.resolve(
+        extracted("女读者", aliases=["读者"]),
+        [identity(1, "读者", aliases=["你"])],
+    )
+
+    assert result.action == "merge"
+    assert result.method == "exact"
+
+
+@pytest.mark.asyncio
+async def test_configured_role_groups_stay_separate() -> None:
     provider = FakeResolutionProvider(
         CharacterResolutionDecision(
             action="merge", character_id=1, confidence=1.0, reason="must not be called"
         )
     )
-    service = EntityResolutionService(provider)
+    profile = narrative_profile_from_settings("reader|you|读者|你|男读者;female reader|女读者")
+    service = EntityResolutionService(provider, narrative_profile=profile)
 
     result = await service.resolve(
         extracted("女读者", aliases=["读者"]),
@@ -206,6 +221,84 @@ async def test_main_reader_and_female_reader_never_merge_through_loose_aliases()
     assert result.action == "create"
     assert result.canonical_name == "女读者"
     assert provider.calls == []
+
+
+class BatchResolutionProvider:
+    def __init__(self) -> None:
+        self.single_calls = 0
+        self.batch_items = 0
+
+    async def resolve_character(
+        self,
+        *,
+        extracted: ExtractedCharacter,
+        candidates: Sequence[CharacterIdentity],
+    ) -> CharacterResolutionDecision:
+        self.single_calls += 1
+        return CharacterResolutionDecision(
+            action="create", character_id=None, confidence=0.2, reason="separate"
+        )
+
+    async def resolve_characters(
+        self,
+        *,
+        items: Sequence[tuple[ExtractedCharacter, Sequence[CharacterIdentity]]],
+    ) -> list[CharacterResolutionDecision]:
+        self.batch_items += len(items)
+        return [
+            CharacterResolutionDecision(
+                action="merge",
+                character_id=2,
+                confidence=0.96,
+                reason="The chapter context identifies Anna Pavlovna.",
+            ),
+            CharacterResolutionDecision(
+                action="create", character_id=None, confidence=0.3, reason="not the same"
+            ),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_names_in_one_chapter_share_one_llm_call() -> None:
+    provider = BatchResolutionProvider()
+    service = EntityResolutionService(provider)
+    existing = [
+        identity(1, "Anna Karenina"),
+        identity(2, "Anna Pavlovna", description="A salon hostess."),
+    ]
+
+    resolved = await service.resolve_chapter(
+        [
+            extracted("Anna", description="The salon hostess."),
+            extracted("Anna", description="The same hostess again."),
+        ],
+        existing,
+    )
+
+    assert provider.batch_items == 2
+    assert provider.single_calls == 0
+    assert resolved[0].resolution.action == "merge"
+    assert resolved[0].resolution.matched_character_id == 2
+    assert resolved[1].resolution.action == "merge"
+    assert resolved[1].resolution.method == "alias"
+    assert resolved[1].resolution_id == 2
+
+
+@pytest.mark.asyncio
+async def test_resolution_without_batch_method_falls_back_to_one_call_each() -> None:
+    provider = FakeResolutionProvider(
+        CharacterResolutionDecision(
+            action="create", character_id=None, confidence=0.4, reason="distinct"
+        )
+    )
+    service = EntityResolutionService(provider)
+
+    await service.resolve_chapter(
+        [extracted("Anna"), extracted("Anya")],
+        [identity(1, "Anna Karenina"), identity(2, "Anna Pavlovna")],
+    )
+
+    assert len(provider.calls) == 2
 
 
 def test_resolution_decision_requires_consistent_character_id() -> None:
