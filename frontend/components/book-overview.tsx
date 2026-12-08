@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useApiQuery } from "@/hooks/use-api-query";
+import { formatTokenUsage } from "@/lib/format";
 import type { BookDetail, CharacterListResponse, EventListResponse } from "@/lib/types";
 
 export function BookOverview({ bookId }: { bookId: number }) {
@@ -54,6 +55,11 @@ export function BookOverview({ bookId }: { bookId: number }) {
             <Metric icon={BookMarked} label="章节" value={book.data.total_chapters} />
             <Metric icon={UsersRound} label="人物" value={characters.data?.total ?? 0} />
             <Metric icon={CalendarRange} label="事件" value={events.data?.total ?? 0} />
+            <Card className="p-5 sm:col-span-3">
+              <p className="text-xs font-semibold text-muted">模型用量</p>
+              <p className="mt-2 text-sm">{formatTokenUsage(book.data.llm_usage)}</p>
+              <p className="mt-1 text-xs leading-5 text-muted">按已完成章节累计。中断后继续解析会接着记，已完成的章节不会再算一遍。</p>
+            </Card>
           </section>
 
           <section className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
@@ -90,8 +96,8 @@ export function BookOverview({ bookId }: { bookId: number }) {
               <div className="grid gap-4 lg:grid-cols-2">
                 {book.data.narrative_structure.frame_summary ? (
                   <Card className="border-primary/20 bg-primary/[0.035] p-6">
-                    <Badge variant="outline">主线叙事</Badge>
-                    <h3 className="mt-3 font-serif text-xl font-semibold">现实读者线</h3>
+                    <Badge variant="outline">主线</Badge>
+                    <h3 className="mt-3 font-serif text-xl font-semibold">主线叙事</h3>
                     <p className="mt-3 text-sm leading-7 text-muted">{book.data.narrative_structure.frame_summary}</p>
                   </Card>
                 ) : null}

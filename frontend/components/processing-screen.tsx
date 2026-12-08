@@ -8,7 +8,7 @@ import { ErrorState } from "@/components/query-state";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useApiQuery } from "@/hooks/use-api-query";
-import { progressPercent } from "@/lib/format";
+import { formatTokenUsage, progressPercent } from "@/lib/format";
 import type { BookStatusResponse } from "@/lib/types";
 
 export function ProcessingScreen({ bookId }: { bookId: number }) {
@@ -79,6 +79,9 @@ export function ProcessingScreen({ bookId }: { bookId: number }) {
                   </div>
                   <Progress value={percent} />
                   <p className="mt-4 text-xs leading-5 text-muted">长篇作品需要一些时间。你可以保留此页面，完成后会自动跳转。</p>
+                  {status.data?.llm_usage ? (
+                    <p className="mt-2 text-xs leading-5 text-muted">{formatTokenUsage(status.data.llm_usage)}</p>
+                  ) : null}
                 </div>
                 {status.data?.processing_warnings.length ? (
                   <div className="mt-6 rounded-lg bg-amber-50 p-4 text-xs leading-6 text-amber-900">

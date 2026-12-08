@@ -33,6 +33,26 @@ class CharacterResolutionDecision(StrictExtractionModel):
         return self
 
 
+class CharacterResolutionBatchItem(StrictExtractionModel):
+    index: Annotated[StrictInt, Field(ge=0)]
+    action: ResolutionAction
+    character_id: StrictInt | None
+    confidence: Annotated[float, Field(strict=True, ge=0, le=1)]
+    reason: LongText
+
+    @model_validator(mode="after")
+    def character_id_matches_action(self) -> "CharacterResolutionBatchItem":
+        if self.action == "merge" and self.character_id is None:
+            raise ValueError("merge decisions require character_id")
+        if self.action == "create" and self.character_id is not None:
+            raise ValueError("create decisions require a null character_id")
+        return self
+
+
+class CharacterResolutionBatch(StrictExtractionModel):
+    decisions: list[CharacterResolutionBatchItem]
+
+
 class EntityResolutionResult(StrictExtractionModel):
     action: ResolutionAction
     matched_character_id: StrictInt | None

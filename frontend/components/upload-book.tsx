@@ -1,15 +1,46 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileText, LoaderCircle, UploadCloud, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { uploadBook } from "@/lib/api";
+import { ApiError, uploadBook } from "@/lib/api";
+import type { NovelStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+interface ExistingBook {
+  novelId: number;
+  title: string;
+  status: NovelStatus;
+}
+
+function existingBookHref(book: ExistingBook): string {
+  return book.status === "processing" ? `/books/${book.novelId}/processing` : `/books/${book.novelId}`;
+}
+
+function readExistingBook(error: unknown): ExistingBook | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || !error.detail || typeof error.detail !== "object") {
+    return null;
+  }
+  const detail = error.detail as {
+    code?: unknown;
+    existing_novel_id?: unknown;
+    existing_title?: unknown;
+    existing_status?: unknown;
+  };
+  if (detail.code !== "duplicate_book" || typeof detail.existing_novel_id !== "number") return null;
+  const status = detail.existing_status;
+  return {
+    novelId: detail.existing_novel_id,
+    title: typeof detail.existing_title === "string" ? detail.existing_title : "已有作品",
+    status: status === "ready" || status === "failed" || status === "processing" ? status : "ready",
+  };
+}
 
 export function UploadBook() {
   const router = useRouter();
@@ -19,6 +50,7 @@ export function UploadBook() {
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [existing, setExisting] = useState<ExistingBook | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const chooseFile = (candidate?: File) => {
@@ -34,24 +66,32 @@ export function UploadBook() {
     }
     setFile(candidate);
     setError(null);
+    setExisting(null);
     if (!title) setTitle(candidate.name.replace(/\.(txt|epub)$/i, ""));
   };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const send = async (force = false) => {
     if (!file) {
       setError("请先选择一本小说");
       return;
     }
     setSubmitting(true);
     setError(null);
+    if (force) setExisting(null);
     try {
-      const result = await uploadBook(file, { title, author });
+      const result = await uploadBook(file, { title, author, force });
       router.push(`/books/${result.novel_id}/processing`);
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "上传失败，请重试");
+      const duplicate = readExistingBook(uploadError);
+      if (duplicate) setExisting(duplicate);
+      else setError(uploadError instanceof Error ? uploadError.message : "上传失败，请重试");
       setSubmitting(false);
     }
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void send(false);
   };
 
   return (
@@ -98,6 +138,19 @@ export function UploadBook() {
           <label className="space-y-1.5 text-xs font-semibold text-muted">作者（可选）<Input value={author} onChange={(event) => setAuthor(event.target.value)} maxLength={300} /></label>
         </div>
 
+        {existing ? (
+          <div role="status" className="rounded-lg border border-primary/20 bg-primary/[0.04] p-3 text-sm">
+            <p>这本书已经上传过：{existing.title}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link href={existingBookHref(existing)}>打开已有作品</Link>
+              </Button>
+              <Button type="button" size="sm" disabled={submitting} onClick={() => void send(true)}>
+                仍然解析
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {error ? <p role="alert" className="text-sm font-medium text-danger">{error}</p> : null}
         <Button className="w-full" size="lg" type="submit" disabled={submitting}>
           {submitting ? <LoaderCircle className="size-4 animate-spin" /> : <UploadCloud className="size-4" />}

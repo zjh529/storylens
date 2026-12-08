@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import NovelStatus
 from app.schemas.book_parser import ChapterDetectionMethod
+from app.schemas.usage import LLMUsage
 
 
 class BookUploadResponse(BaseModel):
@@ -22,6 +23,7 @@ class BookStatusResponse(BaseModel):
     error_message: str | None
     chapter_detection: ChapterDetectionMethod | None
     processing_warnings: list[str]
+    llm_usage: LLMUsage
 
 
 class BookSummary(BaseModel):
@@ -48,3 +50,4 @@ class BookDetail(BookSummary):
     processing_warnings: list[str]
     generated_summary: str | None
     narrative_structure: dict[str, object]
+    llm_usage: LLMUsage

@@ -22,6 +22,8 @@ class RelationshipEdge(BaseModel):
     description: str
     chapter: ChapterReference
     evidence: str | None
+    source_start: int | None = None
+    source_end: int | None = None
     narrative_scope: NarrativeScope
     narrative_work: str | None
 

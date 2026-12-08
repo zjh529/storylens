@@ -20,14 +20,17 @@ from app.pipeline.persistence import (
     mark_novel_ready,
     persist_book_synthesis,
     persist_chapter_extraction,
+    record_unassigned_usage,
 )
 from app.pipeline.types import PlannedCharacter
 from app.schemas.entity_resolution import CharacterIdentity, CharacterResolutionDecision
 from app.schemas.extraction import ChapterExtraction, ExtractedCharacter
+from app.schemas.usage import LLMUsage
 from app.services.book_parser import BookParseError, parse_book
 from app.services.book_storage import stored_book_path
 from app.services.entity_resolution import EntityResolutionService, normalize_character_name
 from app.services.llm import LLMError, LLMService
+from app.services.narrative_profile import narrative_profile_from_settings
 from app.services.synthesis import deterministic_synthesis
 
 logger = logging.getLogger(__name__)
@@ -43,7 +46,7 @@ class ProcessingLLM(Protocol):
         *,
         extracted: ExtractedCharacter,
         candidates: Sequence[CharacterIdentity],
-    ) -> "CharacterResolutionDecision": ...
+    ) -> CharacterResolutionDecision: ...
 
 
 async def process_book(
@@ -55,6 +58,8 @@ async def process_book(
 ) -> None:
     """Run the V1 book pipeline and persist each chapter atomically."""
     owned_llm: LLMService | None = None
+    active_llm: ProcessingLLM | None = llm_service
+    pending_usage = LLMUsage()
     try:
         title, author, source_filename = await _load_novel_source_metadata(
             session_factory, novel_id
@@ -74,11 +79,13 @@ async def process_book(
             parsed.chapter_detection,
         )
 
-        active_llm = llm_service
         if active_llm is None:
             owned_llm = LLMService.from_settings()
             active_llm = owned_llm
-        resolver = EntityResolutionService(active_llm)
+        resolver = EntityResolutionService(
+            active_llm,
+            narrative_profile=narrative_profile_from_settings(settings.narrative_separated_roles),
+        )
         recent_summaries = await load_recent_chapter_summaries(session_factory, novel_id)
 
         for chapter in chapters:
@@ -91,15 +98,19 @@ async def process_book(
                 known_characters=identities,
                 previous_summaries=recent_summaries,
             )
+            pending_usage = pending_usage.add(_take_usage(active_llm))
             extracted_characters = _collect_extracted_characters(extraction)
             plans = await _plan_character_resolutions(resolver, extracted_characters, identities)
+            pending_usage = pending_usage.add(_take_usage(active_llm))
             await persist_chapter_extraction(
                 session_factory,
                 novel_id=novel_id,
                 chapter=chapter,
                 extraction=extraction,
                 character_plans=plans,
+                usage=pending_usage,
             )
+            pending_usage = LLMUsage()
             logger.info(
                 "chapter processing completed novel_id=%d chapter_number=%d",
                 novel_id,
@@ -117,10 +128,13 @@ async def process_book(
         except LLMError:
             logger.warning("book synthesis LLM failed; using deterministic fallback", exc_info=True)
             synthesis = deterministic_synthesis(title, chapter_data)
-        await persist_book_synthesis(session_factory, novel_id, synthesis)
+        pending_usage = _take_usage(active_llm)
+        await persist_book_synthesis(session_factory, novel_id, synthesis, usage=pending_usage)
+        pending_usage = LLMUsage()
         await mark_novel_ready(session_factory, novel_id)
         logger.info("book processing completed novel_id=%d", novel_id)
     except Exception as exc:
+        pending_usage = pending_usage.add(_take_usage(active_llm))
         safe_error = _safe_error_message(exc)
         logger.exception(
             "book processing failed novel_id=%d error_type=%s detail=%s",
@@ -128,6 +142,10 @@ async def process_book(
             type(exc).__name__,
             str(exc),
         )
+        try:
+            await record_unassigned_usage(session_factory, novel_id, pending_usage)
+        except Exception:
+            logger.exception("unassigned usage update failed novel_id=%d", novel_id)
         try:
             await mark_novel_failed(session_factory, novel_id, safe_error)
         except Exception as status_exc:
@@ -220,78 +238,27 @@ async def _plan_character_resolutions(
     extracted_characters: Sequence[ExtractedCharacter],
     existing_identities: Sequence[CharacterIdentity],
 ) -> list[PlannedCharacter]:
-    identities = list(existing_identities)
-    next_temporary_id = max((identity.id for identity in identities), default=0) + 1
-    plans: list[PlannedCharacter] = []
-
-    for extracted in extracted_characters:
-        resolution = await resolver.resolve(extracted, identities)
-        if resolution.action == "create":
-            resolution_id = next_temporary_id
-            next_temporary_id += 1
-            identities.append(
-                CharacterIdentity(
-                    id=resolution_id,
-                    canonical_name=resolution.canonical_name,
-                    aliases=resolution.aliases_to_add,
-                    description=extracted.description,
-                    narrative_scope=extracted.narrative_scope,
-                    narrative_work=extracted.narrative_work,
-                )
-            )
-        else:
-            if resolution.matched_character_id is None:
-                raise PipelinePersistenceError("Merge resolution is missing a character ID")
-            resolution_id = resolution.matched_character_id
-            identities = _update_identity(
-                identities,
-                resolution_id,
-                resolution.canonical_name,
-                resolution.aliases_to_add,
-            )
-        plans.append(
-            PlannedCharacter(
-                extracted=extracted,
-                resolution=resolution,
-                resolution_id=resolution_id,
-            )
+    resolved = await resolver.resolve_chapter(extracted_characters, existing_identities)
+    return [
+        PlannedCharacter(
+            extracted=item.extracted,
+            resolution=item.resolution,
+            resolution_id=item.resolution_id,
         )
-    return plans
+        for item in resolved
+    ]
 
 
-def _update_identity(
-    identities: Sequence[CharacterIdentity],
-    character_id: int,
-    canonical_name: str,
-    aliases: Sequence[str],
-) -> list[CharacterIdentity]:
-    updated: list[CharacterIdentity] = []
-    found = False
-    for identity in identities:
-        if identity.id != character_id:
-            updated.append(identity)
-            continue
-        found = True
-        combined_aliases = _unique_aliases([*identity.aliases, *aliases])
-        updated.append(
-            identity.model_copy(
-                update={"canonical_name": canonical_name, "aliases": combined_aliases}
-            )
-        )
-    if not found:
-        raise PipelinePersistenceError("Resolved character candidate no longer exists")
-    return updated
-
-
-def _unique_aliases(aliases: Sequence[str]) -> list[str]:
-    unique: list[str] = []
-    seen: set[str] = set()
-    for alias in aliases:
-        key = normalize_character_name(alias)
-        if key and key not in seen:
-            unique.append(alias)
-            seen.add(key)
-    return unique
+def _take_usage(active_llm: object | None) -> LLMUsage:
+    if active_llm is None:
+        return LLMUsage()
+    take = getattr(active_llm, "take_usage", None)
+    if not callable(take):
+        return LLMUsage()
+    usage = take()
+    if isinstance(usage, LLMUsage):
+        return usage
+    return LLMUsage()
 
 
 def _safe_error_message(exc: Exception) -> str:

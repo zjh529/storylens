@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import get_session
 from app.models import Novel, NovelStatus
+from app.pipeline.job_gate import get_job_gate
 from app.pipeline.persistence import PipelinePersistenceError, reset_novel_extraction
 from app.pipeline.process_book import process_book
 from app.schemas.book_parser import ChapterDetectionMethod
@@ -29,6 +30,7 @@ from app.schemas.books import (
     BookSummary,
     BookUploadResponse,
 )
+from app.schemas.usage import LLMUsage
 from app.services.book_storage import (
     BookStorageError,
     BookUploadTooLargeError,
@@ -64,6 +66,7 @@ async def upload_book(
     title: Annotated[str | None, Form(max_length=300)] = None,
     author: Annotated[str | None, Form(max_length=300)] = None,
     description: Annotated[str | None, Form(max_length=8_000)] = None,
+    force: Annotated[str | None, Form()] = None,
 ) -> BookUploadResponse:
     source_filename = Path(file.filename or "").name
     suffix = Path(source_filename).suffix.lower()
@@ -85,10 +88,34 @@ async def upload_book(
     )
     session.add(novel)
     destination: Path | None = None
+    byte_count = 0
+    acquired = False
     try:
         await session.flush()
         destination = stored_book_path(settings.upload_dir, novel.id, source_filename)
-        byte_count = await save_upload(file, destination, max_bytes=settings.max_upload_bytes)
+        stored = await save_upload(file, destination, max_bytes=settings.max_upload_bytes)
+        byte_count = stored.byte_count
+        novel.content_hash = stored.content_hash
+        if not _form_flag(force):
+            existing = await session.scalar(
+                select(Novel)
+                .where(Novel.content_hash == stored.content_hash, Novel.id != novel.id)
+                .order_by(Novel.created_at.desc(), Novel.id.desc())
+                .limit(1)
+            )
+            if existing is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "duplicate_book",
+                        "message": "An identical book already exists",
+                        "existing_novel_id": existing.id,
+                        "existing_title": existing.title,
+                        "existing_status": NovelStatus(existing.status).value,
+                    },
+                )
+        await _acquire_book_job(novel.id)
+        acquired = True
         await session.commit()
     except BookUploadTooLargeError as exc:
         await session.rollback()
@@ -106,14 +133,18 @@ async def upload_book(
         ) from exc
     except Exception:
         await session.rollback()
+        if acquired:
+            await get_job_gate().release(novel.id)
         if destination is not None:
             delete_stored_book(destination)
         raise
     finally:
         await file.close()
 
+    if destination is None:
+        raise RuntimeError("uploaded book was not stored")
+    _enqueue_book_job(background_tasks, novel.id, destination)
     logger.info("book uploaded novel_id=%d bytes=%d", novel.id, byte_count)
-    background_tasks.add_task(process_book, novel.id, destination)
     return BookUploadResponse(novel_id=novel.id, status=NovelStatus.PROCESSING)
 
 
@@ -132,6 +163,7 @@ async def get_book_status(
         error_message=novel.error_message,
         chapter_detection=cast(ChapterDetectionMethod | None, novel.chapter_detection),
         processing_warnings=novel.processing_warnings or [],
+        llm_usage=_llm_usage(novel),
     )
 
 
@@ -154,13 +186,19 @@ async def reprocess_book(
             status_code=status.HTTP_409_CONFLICT,
             detail="The uploaded source file is unavailable",
         )
+    await _acquire_book_job(novel.id)
     try:
         await reset_novel_extraction(session, novel)
         await session.commit()
     except PipelinePersistenceError as exc:
         await session.rollback()
+        await get_job_gate().release(novel.id)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    background_tasks.add_task(process_book, novel.id, source_path)
+    except Exception:
+        await session.rollback()
+        await get_job_gate().release(novel.id)
+        raise
+    _enqueue_book_job(background_tasks, novel.id, source_path)
     logger.info("book reprocessing scheduled novel_id=%d", novel.id)
     return BookUploadResponse(novel_id=novel.id, status=NovelStatus.PROCESSING)
 
@@ -181,6 +219,7 @@ async def get_book(
         processing_warnings=novel.processing_warnings or [],
         generated_summary=novel.generated_summary,
         narrative_structure=novel.narrative_structure or {},
+        llm_usage=_llm_usage(novel),
     )
 
 
@@ -210,10 +249,16 @@ async def retry_book(
             detail="The uploaded source file is unavailable",
         )
 
+    await _acquire_book_job(novel.id)
     novel.status = NovelStatus.PROCESSING
     novel.error_message = None
-    await session.commit()
-    background_tasks.add_task(process_book, novel.id, source_path)
+    try:
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        await get_job_gate().release(novel.id)
+        raise
+    _enqueue_book_job(background_tasks, novel.id, source_path)
     logger.info(
         "book retry scheduled novel_id=%d resume_after=%d",
         novel.id,
@@ -243,6 +288,38 @@ async def delete_book(
     except OSError:
         logger.warning("stored book cleanup failed novel_id=%d", book_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _form_flag(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+async def _acquire_book_job(novel_id: int) -> None:
+    if not await get_job_gate().try_acquire(novel_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This book is already being processed",
+        )
+
+
+def _enqueue_book_job(background_tasks: BackgroundTasks, novel_id: int, source_path: Path) -> None:
+    background_tasks.add_task(_run_book_job, novel_id, source_path)
+
+
+async def _run_book_job(novel_id: int, source_path: Path) -> None:
+    async def worker() -> None:
+        await process_book(novel_id, source_path)
+
+    await get_job_gate().run_acquired(novel_id, worker)
+
+
+def _llm_usage(novel: Novel) -> LLMUsage:
+    return LLMUsage(
+        input_tokens=novel.llm_input_tokens,
+        output_tokens=novel.llm_output_tokens,
+        total_tokens=novel.llm_total_tokens,
+        call_count=novel.llm_call_count,
+    )
 
 
 def _clean_optional(value: str | None) -> str | None:

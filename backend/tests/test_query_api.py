@@ -55,6 +55,10 @@ async def query_api(
             processed_chapters=2,
             chapter_detection="heading",
             processing_warnings=["fixture warning"],
+            llm_input_tokens=11,
+            llm_output_tokens=7,
+            llm_total_tokens=18,
+            llm_call_count=3,
         )
         processing_book = Novel(
             title="Still Processing",
@@ -86,6 +90,10 @@ async def query_api(
             title="First",
             summary="First summary",
             raw_text="Alice arrived before dawn.",
+            llm_input_tokens=11,
+            llm_output_tokens=4,
+            llm_total_tokens=15,
+            llm_call_count=1,
         )
         other_chapter = Chapter(
             novel_id=other_book.id,
@@ -209,6 +217,12 @@ async def test_books_and_chapters_are_typed_and_ordered(
     assert detail.status_code == 200
     assert detail.json()["chapter_detection"] == "heading"
     assert detail.json()["processing_warnings"] == ["fixture warning"]
+    assert detail.json()["llm_usage"] == {
+        "input_tokens": 11,
+        "output_tokens": 7,
+        "total_tokens": 18,
+        "call_count": 3,
+    }
 
     chapters = (await client.get(f"/api/books/{data.book_id}/chapters")).json()
     assert [chapter["chapter_number"] for chapter in chapters["items"]] == [1, 2]
@@ -217,6 +231,12 @@ async def test_books_and_chapters_are_typed_and_ordered(
 
     chapter = await client.get(f"/api/chapters/{data.chapter_one_id}")
     assert chapter.json()["raw_text"] == "Alice arrived before dawn."
+    assert chapter.json()["llm_usage"] == {
+        "input_tokens": 11,
+        "output_tokens": 4,
+        "total_tokens": 15,
+        "call_count": 1,
+    }
     assert (await client.get("/api/chapters/999999")).status_code == 404
     assert (await client.get("/api/books/999999/chapters")).status_code == 404
 
@@ -323,6 +343,8 @@ async def test_relationship_graph_includes_isolated_nodes(
             "title": "Second",
         },
         "evidence": "Bob answered Alice",
+        "source_start": 0,
+        "source_end": 18,
         "narrative_scope": "frame",
         "narrative_work": None,
     }

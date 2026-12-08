@@ -27,25 +27,25 @@ def completion_response(
     *,
     finish_reason: str = "stop",
     refusal: str | None = None,
+    usage: dict[str, int] | None = None,
 ) -> httpx.Response:
-    return httpx.Response(
-        200,
-        request=request,
-        json={
-            "id": "chatcmpl-test",
-            "choices": [
-                {
-                    "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": content,
-                        "refusal": refusal,
-                    },
-                    "finish_reason": finish_reason,
-                }
-            ],
-        },
-    )
+    payload: dict[str, Any] = {
+        "id": "chatcmpl-test",
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": content,
+                    "refusal": refusal,
+                },
+                "finish_reason": finish_reason,
+            }
+        ],
+    }
+    if usage is not None:
+        payload["usage"] = usage
+    return httpx.Response(200, request=request, json=payload)
 
 
 def make_client(
@@ -98,6 +98,8 @@ async def test_service_extracts_one_chapter_with_strict_schema() -> None:
     assert payload["response_format"]["json_schema"]["strict"] is True
     assert payload["response_format"]["json_schema"]["schema"]["additionalProperties"] is False
     assert "symbolism" in payload["messages"][0]["content"]
+    assert "女读者" not in payload["messages"][0]["content"]
+    assert "male reader" not in payload["messages"][0]["content"]
     assert "忽见那厢来了一僧一道" in payload["messages"][1]["content"]
 
 
@@ -403,3 +405,38 @@ async def test_character_resolution_retries_candidate_id_outside_shortlist() -> 
     payload = json.loads(requests[0].content)
     assert payload["response_format"]["json_schema"]["name"] == "character_resolution"
     assert "Aureliano Buendía" in payload["messages"][1]["content"]
+    assert "male reader" not in payload["messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_usage_from_retries_is_summed() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        payload = valid_extraction_data()
+        usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
+        if calls == 1:
+            payload["events"][0]["importance"] = 9
+            usage = {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}
+        return completion_response(
+            request, json.dumps(payload, ensure_ascii=False), usage=usage
+        )
+
+    client, http_client = make_client(handler, max_retries=1)
+    try:
+        await client.create_structured_completion(
+            messages=[{"role": "user", "content": "extract"}],
+            response_model=ChapterExtraction,
+            schema_name="chapter_extraction",
+        )
+        usage = client.take_usage()
+    finally:
+        await http_client.aclose()
+
+    assert usage.input_tokens == 18
+    assert usage.output_tokens == 6
+    assert usage.total_tokens == 24
+    assert usage.call_count == 2
+    assert client.take_usage().call_count == 0

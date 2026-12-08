@@ -13,15 +13,22 @@ DEFAULT_FALLBACK_CHUNK_SIZE = 12_000
 MAX_HEADING_LENGTH = 160
 MIN_CONFIDENT_SINGLE_HEADING_OFFSET = 500
 
+_CHINESE_NUMBER = r"[0-9]{1,4}|[〇零一二三四五六七八九十百千两]{1,12}"
 _CHINESE_HEADING = re.compile(
-    r"^第\s*(?P<number>[0-9]{1,4}|[〇零一二三四五六七八九十百千两]{1,12})"
-    r"\s*(?P<unit>章|回)(?P<rest>.*)$"
+    rf"^第\s*(?P<number>{_CHINESE_NUMBER})\s*(?P<unit>章|回|节|卷|部)(?P<rest>.*)$"
 )
+_CHINESE_SPECIAL_HEADING = re.compile(r"^(?P<label>序章|序幕|楔子|尾声)(?P<rest>.*)$")
 _ENGLISH_HEADING = re.compile(
-    r"^(?P<label>chapter)\s+(?P<number>[0-9]{1,4}|[ivxlcdm]{1,12})"
-    r"(?P<rest>.*)$",
+    r"^(?P<label>chapter|section|volume|part)\s+"
+    r"(?P<number>[0-9]{1,4}|[ivxlcdm]{1,12})(?P<rest>.*)$",
     re.IGNORECASE,
 )
+_ENGLISH_SPECIAL_HEADING = re.compile(
+    r"^(?P<label>prologue|epilogue|prelude|coda)(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+_CHINESE_TITLE_SEPARATORS = set(":：-—")
+_ENGLISH_TITLE_SEPARATORS = set(":.-—")
 _CHINESE_DIGITS = {
     "〇": 0,
     "零": 0,
@@ -52,7 +59,7 @@ class UnsupportedBookFormatError(BookParseError):
 class _Heading:
     start: int
     content_start: int
-    number: int
+    number: int | None
     title: str
 
 
@@ -188,6 +195,8 @@ def split_text_into_chapters(
     if not normalized_text:
         raise BookParseError("Book contains no readable text")
 
+    # A detected chapter stays whole. Evidence offsets are positions in this
+    # text, so long chapters are not split into model-sized chunks here.
     headings = _find_headings(normalized_text)
     if headings and (len(headings) > 1 or headings[0].start <= MIN_CONFIDENT_SINGLE_HEADING_OFFSET):
         chapters, warnings = _chapters_from_headings(normalized_text, headings)
@@ -244,26 +253,38 @@ def _find_headings(text: str) -> list[_Heading]:
     return headings
 
 
-def _parse_heading(line: str) -> tuple[int, str] | None:
+def _parse_heading(line: str) -> tuple[int | None, str] | None:
     if not line or len(line) > MAX_HEADING_LENGTH:
         return None
 
     chinese_match = _CHINESE_HEADING.fullmatch(line)
     if chinese_match:
-        rest = chinese_match.group("rest")
-        if rest and not (rest[0].isspace() or rest[0] in ":：-—"):
+        if not _rest_is_title(chinese_match.group("rest"), _CHINESE_TITLE_SEPARATORS):
             return None
         number = _parse_chinese_or_arabic_number(chinese_match.group("number"))
         return (number, line) if number > 0 else None
 
+    chinese_special = _CHINESE_SPECIAL_HEADING.fullmatch(line)
+    if chinese_special and _rest_is_title(
+        chinese_special.group("rest"), _CHINESE_TITLE_SEPARATORS
+    ):
+        return None, line
+
     english_match = _ENGLISH_HEADING.fullmatch(line)
     if english_match:
-        rest = english_match.group("rest")
-        if rest and not (rest[0].isspace() or rest[0] in ":.-—"):
+        if not _rest_is_title(english_match.group("rest"), _ENGLISH_TITLE_SEPARATORS):
             return None
         number = _parse_english_number(english_match.group("number"))
         return (number, line) if number > 0 else None
+
+    english_special = _ENGLISH_SPECIAL_HEADING.fullmatch(line)
+    if english_special and _rest_is_title(english_special.group("rest"), _ENGLISH_TITLE_SEPARATORS):
+        return None, line
     return None
+
+
+def _rest_is_title(rest: str, separators: set[str]) -> bool:
+    return not rest or rest[0].isspace() or rest[0] in separators
 
 
 def _parse_chinese_or_arabic_number(value: str) -> int:
@@ -306,10 +327,7 @@ def _chapters_from_headings(
 ) -> tuple[list[ParsedChapter], list[str]]:
     warnings: list[str] = []
     declared_numbers = [heading.number for heading in headings]
-    use_declared_numbers = all(
-        current > previous
-        for previous, current in zip(declared_numbers, declared_numbers[1:], strict=False)
-    ) and len(set(declared_numbers)) == len(declared_numbers)
+    use_declared_numbers = _declared_numbers_are_increasing(declared_numbers)
     if not use_declared_numbers:
         warnings.append("chapter_numbers_renumbered")
 
@@ -328,12 +346,28 @@ def _chapters_from_headings(
             continue
         chapters.append(
             ParsedChapter(
-                chapter_number=heading.number if use_declared_numbers else len(chapters) + 1,
+                chapter_number=(
+                    heading.number
+                    if use_declared_numbers and heading.number is not None
+                    else len(chapters) + 1
+                ),
                 title=heading.title,
                 raw_text=body,
             )
         )
     return chapters, warnings
+
+
+def _declared_numbers_are_increasing(numbers: list[int | None]) -> bool:
+    declared: list[int] = []
+    for number in numbers:
+        if number is None or number <= 0:
+            return False
+        declared.append(number)
+    if len(set(declared)) != len(declared):
+        return False
+    pairs = zip(declared, declared[1:], strict=False)
+    return all(current > previous for previous, current in pairs)
 
 
 def _chunk_text(text: str, chunk_size: int) -> list[str]:

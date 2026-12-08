@@ -25,6 +25,7 @@ from app.schemas.extraction import (
     ExtractedNarrativeSegment,
     ExtractedRelationship,
 )
+from app.schemas.usage import LLMUsage
 from app.services.llm import LLMRequestError
 
 
@@ -359,3 +360,110 @@ async def test_failed_book_resumes_without_reprocessing_completed_chapters(
     assert resumed_chapters == [2]
     assert chapter_ids_after == chapter_ids_before
     assert len(events) == 2
+
+
+class UsageTrackingLLM(TwoChapterLLM):
+    def __init__(self, *, fail_second: bool = False) -> None:
+        self.fail_second = fail_second
+        self.pending = LLMUsage()
+
+    async def extract_chapter(
+        self, *, chapter_number: int, chapter_title: str, raw_text: str
+    ) -> ChapterExtraction:
+        if self.fail_second and chapter_number == 2:
+            self.pending = LLMUsage(
+                input_tokens=3, output_tokens=1, total_tokens=4, call_count=1
+            )
+            raise LLMRequestError("simulated provider failure", retryable=False)
+        result = await super().extract_chapter(
+            chapter_number=chapter_number,
+            chapter_title=chapter_title,
+            raw_text=raw_text,
+        )
+        self.pending = LLMUsage(
+            input_tokens=chapter_number,
+            output_tokens=1,
+            total_tokens=chapter_number + 1,
+            call_count=1,
+        )
+        return result
+
+    def take_usage(self) -> LLMUsage:
+        usage = self.pending
+        self.pending = LLMUsage()
+        return usage
+
+
+@pytest.mark.asyncio
+async def test_chapter_usage_rolls_up_onto_the_book(
+    tmp_path: Path,
+    sqlite_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    source = tmp_path / "short.txt"
+    write_short_novel(source)
+    novel_id = await create_processing_novel(sqlite_session_factory, source.name)
+
+    await process_book(
+        novel_id,
+        source,
+        session_factory=sqlite_session_factory,
+        llm_service=UsageTrackingLLM(),
+    )
+
+    async with sqlite_session_factory() as session:
+        novel = await session.get(Novel, novel_id)
+        chapters = list(
+            (
+                await session.scalars(
+                    select(Chapter)
+                    .where(Chapter.novel_id == novel_id)
+                    .order_by(Chapter.chapter_number)
+                )
+            ).all()
+        )
+
+    assert novel is not None
+    assert [chapter.llm_input_tokens for chapter in chapters] == [1, 2]
+    assert [chapter.llm_call_count for chapter in chapters] == [1, 1]
+    assert novel.llm_input_tokens == 3
+    assert novel.llm_output_tokens == 2
+    assert novel.llm_total_tokens == 5
+    assert novel.llm_call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_chapter_usage_is_kept_as_overhead(
+    tmp_path: Path,
+    sqlite_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    source = tmp_path / "short.txt"
+    write_short_novel(source)
+    novel_id = await create_processing_novel(sqlite_session_factory, source.name)
+
+    await process_book(
+        novel_id,
+        source,
+        session_factory=sqlite_session_factory,
+        llm_service=UsageTrackingLLM(fail_second=True),
+    )
+
+    async with sqlite_session_factory() as session:
+        novel = await session.get(Novel, novel_id)
+        chapters = list(
+            (
+                await session.scalars(
+                    select(Chapter)
+                    .where(Chapter.novel_id == novel_id)
+                    .order_by(Chapter.chapter_number)
+                )
+            ).all()
+        )
+
+    assert novel is not None
+    assert novel.status is NovelStatus.FAILED
+    assert chapters[0].llm_total_tokens == 2
+    assert chapters[1].llm_call_count == 0
+    assert novel.llm_overhead_input_tokens == 3
+    assert novel.llm_overhead_call_count == 1
+    assert novel.llm_input_tokens == 4
+    assert novel.llm_call_count == 2

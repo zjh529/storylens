@@ -9,11 +9,18 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.core.config import Settings, settings
-from app.schemas.entity_resolution import CharacterIdentity, CharacterResolutionDecision
+from app.schemas.entity_resolution import (
+    CharacterIdentity,
+    CharacterResolutionBatch,
+    CharacterResolutionDecision,
+)
 from app.schemas.extraction import ChapterExtraction, ExtractedCharacter
 from app.schemas.synthesis import BookSynthesis
+from app.schemas.usage import LLMUsage, usage_from_response_body
 from app.services.entity_resolution_prompt import (
+    build_character_resolution_batch_messages,
     build_character_resolution_messages,
+    validate_character_resolution_batch,
     validate_character_resolution_decision,
 )
 from app.services.extraction import (
@@ -23,6 +30,7 @@ from app.services.extraction import (
     qualify_embedded_narrators,
     validate_extraction_evidence,
 )
+from app.services.narrative_profile import NarrativeProfile, narrative_profile_from_settings
 from app.services.synthesis import build_book_synthesis_messages
 
 logger = logging.getLogger(__name__)
@@ -153,6 +161,7 @@ class OpenAICompatibleClient:
             self._headers["Authorization"] = f"Bearer {api_key}"
         self._owns_http_client = http_client is None
         self._http_client = http_client or httpx.AsyncClient()
+        self._pending_usage = LLMUsage()
 
     async def __aenter__(self) -> Self:
         return self
@@ -163,6 +172,11 @@ class OpenAICompatibleClient:
     async def aclose(self) -> None:
         if self._owns_http_client:
             await self._http_client.aclose()
+
+    def take_usage(self) -> LLMUsage:
+        usage = self._pending_usage
+        self._pending_usage = LLMUsage()
+        return usage
 
     async def create_structured_completion(
         self,
@@ -309,8 +323,13 @@ class OpenAICompatibleClient:
             )
 
         try:
-            envelope = _CompletionEnvelope.model_validate(response.json())
-        except (ValueError, ValidationError) as exc:
+            body = response.json()
+        except ValueError as exc:
+            raise LLMResponseError("LLM returned an invalid response envelope") from exc
+        self._pending_usage = self._pending_usage.add(usage_from_response_body(body))
+        try:
+            envelope = _CompletionEnvelope.model_validate(body)
+        except ValidationError as exc:
             raise LLMResponseError("LLM returned an invalid response envelope") from exc
         if not envelope.choices:
             raise LLMResponseError("LLM response contained no choices")
@@ -344,8 +363,14 @@ class OpenAICompatibleClient:
 
 
 class LLMService:
-    def __init__(self, client: OpenAICompatibleClient) -> None:
+    def __init__(
+        self,
+        client: OpenAICompatibleClient,
+        *,
+        narrative_profile: NarrativeProfile | None = None,
+    ) -> None:
         self._client = client
+        self._narrative_profile = narrative_profile or NarrativeProfile()
 
     @classmethod
     def from_settings(cls, application_settings: Settings | None = None) -> Self:
@@ -362,10 +387,16 @@ class LLMService:
             reasoning_effort=config.llm_reasoning_effort,
             thinking_type=config.llm_thinking_type,
         )
-        return cls(client)
+        return cls(
+            client,
+            narrative_profile=narrative_profile_from_settings(config.narrative_separated_roles),
+        )
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    def take_usage(self) -> LLMUsage:
+        return self._client.take_usage()
 
     async def extract_chapter(
         self,
@@ -392,6 +423,7 @@ class LLMService:
                 for character in known_characters[-120:]
             ],
             previous_summaries=list(previous_summaries[-3:]),
+            narrative_profile=self._narrative_profile,
         )
         extraction = await self._client.create_structured_completion(
             messages=messages,
@@ -443,7 +475,9 @@ class LLMService:
         candidates: Sequence[CharacterIdentity],
     ) -> CharacterResolutionDecision:
         logger.info("character resolution started candidates=%d", len(candidates))
-        messages = build_character_resolution_messages(extracted, candidates)
+        messages = build_character_resolution_messages(
+            extracted, candidates, narrative_profile=self._narrative_profile
+        )
         decision = await self._client.create_structured_completion(
             messages=messages,
             response_model=CharacterResolutionDecision,
@@ -458,3 +492,29 @@ class LLMService:
             decision.confidence,
         )
         return decision
+
+    async def resolve_characters(
+        self,
+        *,
+        items: Sequence[tuple[ExtractedCharacter, Sequence[CharacterIdentity]]],
+    ) -> list[CharacterResolutionDecision]:
+        logger.info("character resolution batch started items=%d", len(items))
+        batch = await self._client.create_structured_completion(
+            messages=build_character_resolution_batch_messages(
+                items, narrative_profile=self._narrative_profile
+            ),
+            response_model=CharacterResolutionBatch,
+            schema_name="character_resolution_batch",
+            semantic_validator=lambda result: validate_character_resolution_batch(result, items),
+        )
+        ordered = sorted(batch.decisions, key=lambda decision: decision.index)
+        logger.info("character resolution batch completed items=%d", len(ordered))
+        return [
+            CharacterResolutionDecision(
+                action=decision.action,
+                character_id=decision.character_id,
+                confidence=decision.confidence,
+                reason=decision.reason,
+            )
+            for decision in ordered
+        ]
