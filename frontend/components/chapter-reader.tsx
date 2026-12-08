@@ -1,0 +1,103 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ArrowLeft, BookOpenText, Quote } from "lucide-react";
+import { Importance } from "@/components/importance";
+import { EmptyState, ErrorState, LoadingGrid } from "@/components/query-state";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useApiQuery } from "@/hooks/use-api-query";
+import type { ChapterDetail, EventDetail, EventListResponse } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+export function ChapterReader({ bookId, chapterId }: { bookId: number; chapterId: number }) {
+  const searchParams = useSearchParams();
+  const requestedEventId = Number(searchParams.get("event"));
+  const chapter = useApiQuery<ChapterDetail>(`/api/chapters/${chapterId}`);
+  const events = useApiQuery<EventListResponse>(`/api/books/${bookId}/events?chapter_id=${chapterId}`);
+  const [selectedId, setSelectedId] = useState<number | null>(Number.isFinite(requestedEventId) && requestedEventId > 0 ? requestedEventId : null);
+  const effectiveSelectedId = selectedId ?? events.data?.items[0]?.id ?? null;
+  const selectedEvent = events.data?.items.find((event) => event.id === effectiveSelectedId) ?? null;
+
+  if (chapter.loading || events.loading) return <main className="page-shell py-10"><LoadingGrid count={2} /></main>;
+  const error = chapter.error || events.error;
+  if (error) return <main className="page-shell py-10"><ErrorState error={error} /></main>;
+  if (!chapter.data) return null;
+
+  return (
+    <main className="page-shell py-9 lg:py-12">
+      <Button asChild variant="ghost" size="sm" className="-ml-3 mb-5"><Link href={`/books/${bookId}/chapters`}><ArrowLeft className="size-4" />返回章节地图</Link></Button>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
+        <article>
+          <p className="eyebrow">Chapter {chapter.data.chapter_number}</p>
+          <h2 className="mt-2 font-serif text-3xl font-semibold">{chapter.data.title}</h2>
+          <Card className="mt-6 p-5 sm:p-6">
+            <p className="text-xs font-bold uppercase tracking-wider text-accent">本章摘要</p>
+            {chapter.data.narrative_segments.length ? (
+              <div className="mt-3 space-y-3">
+                {chapter.data.narrative_segments.map((segment, index) => (
+                  <div key={`${segment.narrative_scope}-${segment.narrative_work ?? index}`} className="rounded-lg bg-muted-soft/55 p-3">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <Badge variant={segment.narrative_scope === "embedded" ? "accent" : "outline"}>
+                        {segment.narrative_scope === "frame" ? "主线" : segment.narrative_scope === "paratext" ? "序言/评论" : "书中书"}
+                      </Badge>
+                      {segment.narrative_work ? <span className="text-xs font-semibold">《{segment.narrative_work}》</span> : null}
+                    </div>
+                    <p className="text-sm leading-7 text-muted">{segment.summary}</p>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="mt-3 text-sm leading-7 text-muted">{chapter.data.summary || "暂无摘要"}</p>}
+          </Card>
+          <Card className="mt-5 overflow-hidden">
+            <div className="flex items-center justify-between border-b px-5 py-4">
+              <span className="flex items-center gap-2 text-sm font-semibold"><BookOpenText className="size-4 text-primary" />原文</span>
+              {selectedEvent ? <Badge variant="accent">已定位证据</Badge> : null}
+            </div>
+            <div className="p-5 sm:p-8"><EvidenceText chapter={chapter.data} event={selectedEvent} /></div>
+          </Card>
+        </article>
+
+        <aside className="space-y-3 lg:sticky lg:top-24">
+          <div><p className="eyebrow">Evidence index</p><h2 className="mt-2 font-serif text-xl font-semibold">本章事件</h2></div>
+          {events.data?.items.length ? events.data.items.map((event) => (
+            <button
+              key={event.id}
+              type="button"
+              onClick={() => setSelectedId(event.id)}
+              className={cn("w-full rounded-xl border bg-paper p-4 text-left transition hover:border-primary/40", effectiveSelectedId === event.id && "border-primary bg-primary/[0.04]")}
+            >
+              <div className="flex items-center justify-between gap-2"><span className="font-serif font-semibold">{event.title}</span><Importance value={event.importance} compact /></div>
+              <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted">{event.description}</p>
+              <p className="mt-3 flex items-start gap-1.5 text-xs italic leading-5 text-accent"><Quote className="mt-0.5 size-3 shrink-0" />{event.evidence}</p>
+            </button>
+          )) : <EmptyState title="没有结构化事件" description="本章仍可阅读完整原文。" />}
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function EvidenceText({ chapter, event }: { chapter: ChapterDetail; event: EventDetail | null }) {
+  const parts = useMemo(() => {
+    if (!event) return null;
+    let start = event.source_start ?? chapter.raw_text.indexOf(event.evidence);
+    let end = event.source_end ?? start + event.evidence.length;
+    if (start < 0 || end < start || chapter.raw_text.slice(start, end) !== event.evidence) {
+      start = chapter.raw_text.indexOf(event.evidence);
+      end = start + event.evidence.length;
+    }
+    if (start < 0) return null;
+    return [chapter.raw_text.slice(0, start), chapter.raw_text.slice(start, end), chapter.raw_text.slice(end)] as const;
+  }, [chapter.raw_text, event]);
+
+  if (!parts) return <div className="reading-copy">{chapter.raw_text}</div>;
+  return (
+    <div className="reading-copy">
+      {parts[0]}<mark className="rounded bg-[#f4cdbb] px-0.5 text-foreground ring-2 ring-accent/20">{parts[1]}</mark>{parts[2]}
+    </div>
+  );
+}
