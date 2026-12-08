@@ -53,8 +53,8 @@ export function GlobalTimeline({ bookId }: { bookId: number }) {
         {!events.loading && !error && groups.length === 0 ? <EmptyState title="没有匹配事件" description="调整人物或重要度筛选条件。" /> : null}
         {groups.length ? (
           <div className="space-y-9">
-            {groups.map(([chapterNumber, chapterEvents]) => (
-              <section key={chapterNumber} className="grid gap-4 md:grid-cols-[8.5rem_1fr]">
+            {groups.map(([chapterNumber, chapterEvents], index) => (
+              <section key={chapterNumber} className="enter-item grid gap-4 md:grid-cols-[8.5rem_1fr]" style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}>
                 <div className="md:pt-1"><p className="folio text-4xl text-accent">{String(chapterNumber).padStart(2, "0")}</p><p className="mt-2 font-serif text-sm">第 {chapterNumber} 章</p><p className="mt-1 truncate text-xs text-muted">{chapterEvents[0].chapter.title}</p></div>
                 <div className="space-y-3 border-l border-accent/35 pl-5">
                   {chapterEvents.map((event) => <EventCard key={event.id} event={event} />)}

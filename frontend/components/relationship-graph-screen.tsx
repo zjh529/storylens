@@ -214,7 +214,7 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
       ) : null}
       {graph.data?.nodes.length ? (
         <>
-          <Card className="mb-4 flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mb-4 flex flex-col gap-3 border-y py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2" aria-label="关系图显示范围">
               {([
                 ["core", "核心人物"],
@@ -272,7 +272,7 @@ export function RelationshipGraphScreen({ bookId }: { bookId: number }) {
               </Button>
               </form>
             </div>
-          </Card>
+          </div>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
             <Card className="relative h-[36rem] overflow-hidden bg-[#efe4d4] sm:h-[44rem]">

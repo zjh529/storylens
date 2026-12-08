@@ -46,8 +46,8 @@ export function BookWorkspace({ bookId, children }: { bookId: number; children: 
                     key={suffix}
                     href={href}
                     className={cn(
-                      "shrink-0 border-b-2 pb-3 font-serif text-base tracking-wide transition-colors",
-                      active ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground",
+                      "nav-link shrink-0 font-serif text-base tracking-wide",
+                      active ? "is-active text-foreground" : "text-muted hover:text-foreground",
                     )}
                   >
                     {label}

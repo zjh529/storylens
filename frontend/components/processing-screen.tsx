@@ -2,10 +2,9 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CircleCheck, LoaderCircle } from "lucide-react";
+import { AlertTriangle, CircleCheck } from "lucide-react";
 import { FailedBookActions } from "@/components/failed-book-actions";
 import { ErrorState } from "@/components/query-state";
-import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { formatTokenUsage, progressPercent } from "@/lib/format";
@@ -27,7 +26,7 @@ export function ProcessingScreen({ bookId }: { bookId: number }) {
       <div className="mx-auto max-w-xl">
         {status.error ? <ErrorState error={status.error} retry={status.refetch} /> : null}
         {!status.error ? (
-          <Card className="bg-paper-strong px-7 py-10 text-center sm:px-12 sm:py-14">
+          <div className="px-2 py-8 text-center sm:py-12">
             {status.data?.status === "failed" ? (
               <div>
                 <AlertTriangle className="mx-auto size-6 text-danger" strokeWidth={1.5} />
@@ -58,20 +57,20 @@ export function ProcessingScreen({ bookId }: { bookId: number }) {
               </div>
             ) : (
               <div>
-                <p className="eyebrow">整理中</p>
+                <p className="chapter-ornament ink-breath" aria-hidden="true">❧</p>
+                <p className="eyebrow mt-6">整理中</p>
                 <h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight">正在解析作品</h2>
                 <p className="folio mt-8 text-6xl text-accent">{percent}<span className="text-3xl">%</span></p>
                 <p className="mt-3 font-serif text-sm text-muted">
                   {status.data?.total_chapters
                     ? `第 ${status.data.processed_chapters} 章 · 共 ${status.data.total_chapters} 章`
-                    : "正在识别文本编码与章节边界"}
+                    : "正在辨认编码与章节边界"}
                 </p>
-                <Progress className="mt-6" value={percent} />
-                <p className="mt-5 text-sm leading-7 text-muted">
-                  {status.loading && !status.data ? <LoaderCircle className="mr-2 inline size-3.5 animate-spin" /> : null}
+                <Progress className="mx-auto mt-6 max-w-xs" value={percent} />
+                <p className="mx-auto mt-5 max-w-sm text-sm leading-7 text-muted">
                   {status.data?.total_chapters
-                    ? "逐章提取人物、事件、关系与证据。此页可以留着，完成后会自动进入总览。"
-                    : "识别出章节后，会开始提取人物、事件、关系与证据。"}
+                    ? "一章一章写下人物、事件、关系与证据。这一页可以留着，写完会自己翻到总览。"
+                    : "认出章节以后，再开始写人物、事件、关系与证据。"}
                 </p>
                 {status.data?.llm_usage ? (
                   <p className="mt-3 text-xs leading-5 text-muted">{formatTokenUsage(status.data.llm_usage)}</p>
@@ -83,7 +82,7 @@ export function ProcessingScreen({ bookId }: { bookId: number }) {
                 ) : null}
               </div>
             )}
-          </Card>
+          </div>
         ) : null}
       </div>
     </main>

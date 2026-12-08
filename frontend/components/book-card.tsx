@@ -1,16 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { deleteBook } from "@/lib/api";
 import { formatDate, progressPercent } from "@/lib/format";
 import type { BookSummary } from "@/lib/types";
 
-export function BookCard({ book, onDeleted }: { book: BookSummary; onDeleted: () => void }) {
+export function BookCard({ book, onDeleted, index = 0 }: { book: BookSummary; onDeleted: () => void; index?: number }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const href = book.status === "processing" ? `/books/${book.id}/processing` : `/books/${book.id}`;
@@ -30,33 +28,34 @@ export function BookCard({ book, onDeleted }: { book: BookSummary; onDeleted: ()
   };
 
   return (
-    <Card className="group flex min-h-64 flex-col transition hover:border-accent/40">
-      <CardHeader>
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <span className="folio text-4xl text-accent/80">{String(book.total_chapters).padStart(2, "0")}</span>
-          <StatusBadge status={book.status} />
+    <article
+      className="catalog-row enter-item grid gap-3 border-b py-5 sm:grid-cols-[4.25rem_minmax(0,1fr)_auto] sm:items-baseline sm:gap-6"
+      style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+    >
+      <p className="folio text-3xl text-accent">{String(book.total_chapters).padStart(2, "0")}</p>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="font-serif text-2xl font-semibold tracking-tight">
+            <Link href={href} className="hover:text-accent">{book.title}</Link>
+          </h3>
+          <span className="font-serif text-sm text-muted">{book.author || "作者未知"}</span>
         </div>
-        <CardTitle className="line-clamp-2 transition group-hover:text-accent">{book.title}</CardTitle>
-        <p className="font-serif text-sm text-muted">{book.author || "作者未知"}</p>
-      </CardHeader>
-      <CardContent className="flex-1">
-        <p className="line-clamp-2 text-sm leading-6 text-muted">{book.description || "打开后可以查看章节、人物与关键事件。"}</p>
-        <p className="mt-4 text-xs tracking-wide text-muted">
-          {book.total_chapters} 章 · {formatDate(book.created_at)}
-        </p>
+        <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted">{book.description || "打开后可以查看章节、人物与关键事件。"}</p>
+        <p className="mt-2 text-xs tracking-wide text-muted">{book.total_chapters} 章 · {formatDate(book.created_at)}</p>
         {book.status === "processing" ? (
-          <div className="mt-3 h-[3px] overflow-hidden bg-rule">
+          <div className="mt-3 h-px max-w-xs overflow-hidden bg-rule">
             <div className="h-full bg-accent" style={{ width: `${progressPercent(book.processed_chapters, book.total_chapters)}%` }} />
           </div>
         ) : null}
-      </CardContent>
-      <CardFooter className="justify-between gap-2 border-t pt-4">
-        <Button asChild variant="outline" size="sm"><Link href={href}>打开作品 <ArrowUpRight className="size-3.5" /></Link></Button>
+        {deleteError ? <p role="alert" className="mt-2 text-xs text-danger">{deleteError}</p> : null}
+      </div>
+      <div className="flex items-center gap-3 sm:flex-col sm:items-end">
+        <StatusBadge status={book.status} />
+        <Button asChild variant="ghost" size="sm"><Link href={href}>打开</Link></Button>
         {book.status !== "processing" ? (
-          <Button variant="ghost" size="icon" aria-label={`删除 ${book.title}`} disabled={deleting} onClick={remove}><Trash2 className="size-4" strokeWidth={1.5} /></Button>
+          <Button variant="ghost" size="sm" aria-label={`删除 ${book.title}`} disabled={deleting} onClick={remove}>移出</Button>
         ) : null}
-      </CardFooter>
-      {deleteError ? <p role="alert" className="px-5 pb-4 text-xs text-danger">{deleteError}</p> : null}
-    </Card>
+      </div>
+    </article>
   );
 }

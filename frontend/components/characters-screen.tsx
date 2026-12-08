@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ArrowRight, Search } from "lucide-react";
 import { EmptyState, ErrorState, LoadingGrid } from "@/components/query-state";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useApiQuery } from "@/hooks/use-api-query";
 import type { CharacterListResponse, NarrativeScope } from "@/lib/types";
@@ -46,28 +45,29 @@ export function CharactersScreen({ bookId }: { bookId: number }) {
         {characters.error ? <ErrorState error={characters.error} retry={characters.refetch} /> : null}
         {!characters.loading && !characters.error && filtered.length === 0 ? <EmptyState title={query ? "没有匹配的人物" : "尚未提取人物"} description={query ? "试试更短的名字或人物别名。" : "处理完成后，人物档案会出现在这里。"} /> : null}
         {filtered.length ? (
-          <div className="grid gap-px border bg-border sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((character) => (
-              <Card key={character.id} className="flex flex-col rounded-none border-0 p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="grid size-11 place-items-center border font-serif text-xl text-accent">{character.canonical_name.slice(0, 1)}</span>
-                  <Badge variant="outline">{character.event_count} 个事件</Badge>
+          <ol className="border-t">
+            {filtered.map((character, index) => (
+              <li
+                key={character.id}
+                className="catalog-row enter-item grid grid-cols-[3.25rem_minmax(0,1fr)] gap-4 border-b py-5 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:items-baseline"
+                style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+              >
+                <span className="font-serif text-3xl text-accent">{character.canonical_name.slice(0, 1)}</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <h3 className="font-serif text-2xl font-semibold tracking-tight">{character.canonical_name}</h3>
+                    <Badge variant={character.narrative_scope === "embedded" ? "accent" : "outline"}>
+                      {character.narrative_scope === "frame" ? "主线" : character.narrative_scope === "paratext" ? "序言/评论" : `书中书${character.narrative_work ? `《${character.narrative_work}》` : ""}`}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 font-serif text-sm text-accent">{character.aliases.length ? `又名 ${character.aliases.join("、")}` : "无已知别名"}</p>
+                  <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{character.description || "暂无人物描述。"}</p>
+                  <p className="mt-2 text-xs text-muted">{character.first_appearance ? `初登场 第 ${character.first_appearance.chapter_number} 章` : "首次登场未知"} · {character.event_count} 个事件</p>
                 </div>
-                <h3 className="mt-4 font-serif text-xl font-semibold tracking-tight">{character.canonical_name}</h3>
-                <div className="mt-2">
-                  <Badge variant={character.narrative_scope === "embedded" ? "accent" : "outline"}>
-                    {character.narrative_scope === "frame" ? "主线" : character.narrative_scope === "paratext" ? "序言/评论" : `书中书${character.narrative_work ? `《${character.narrative_work}》` : ""}`}
-                  </Badge>
-                </div>
-                {character.aliases.length ? <p className="mt-2 font-serif text-xs text-accent">又名 {character.aliases.join("、")}</p> : <p className="mt-2 text-xs text-muted">无已知别名</p>}
-                <p className="mt-3 line-clamp-3 flex-1 text-sm leading-6 text-muted">{character.description || "暂无人物描述。"}</p>
-                <div className="mt-4 flex items-center justify-between border-t pt-4 text-xs text-muted">
-                  <span>{character.first_appearance ? `初登场：第 ${character.first_appearance.chapter_number} 章` : "首次登场未知"}</span>
-                  <Link href={`/characters/${character.id}`} className="flex items-center gap-1 font-serif text-sm text-accent">人物轨迹 <ArrowRight className="size-3.5" /></Link>
-                </div>
-              </Card>
+                <Link href={`/characters/${character.id}`} className="font-serif text-sm text-accent sm:self-center">人物轨迹 <ArrowRight className="inline size-3.5" /></Link>
+              </li>
             ))}
-          </div>
+          </ol>
         ) : null}
       </div>
     </main>

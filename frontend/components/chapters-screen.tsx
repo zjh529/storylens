@@ -29,7 +29,11 @@ export function ChaptersScreen({ bookId }: { bookId: number }) {
             const chapterEvents = events.data?.items.filter((event) => event.chapter.id === chapter.id) ?? [];
             const characters = uniqueCharacters(chapterEvents);
             return (
-              <article key={chapter.id} className="grid gap-4 py-7 lg:grid-cols-[5.5rem_minmax(0,1fr)_auto] lg:gap-8">
+              <article
+                key={chapter.id}
+                className="catalog-row enter-item grid gap-4 py-7 lg:grid-cols-[5.5rem_minmax(0,1fr)_auto] lg:gap-8"
+                style={{ animationDelay: `${Math.min(chapter.chapter_number, 8) * 40}ms` }}
+              >
                 <p className="folio text-4xl text-accent">{String(chapter.chapter_number).padStart(2, "0")}</p>
                 <div>
                   <h3 className="font-serif text-xl font-semibold tracking-tight">{chapter.title}</h3>
